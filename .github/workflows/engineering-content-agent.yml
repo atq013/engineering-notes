@@ -123,8 +123,9 @@ jobs:
           git add -- src/content/blog/
           git diff --cached --quiet && { echo 'No new content to commit'; exit 1; }
           git diff --cached --name-status
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'content: publish validated AI-generated engineering notes'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'content: publish validated AI-generated engineering notes' -m 'Published automatically by Engineering Content Agent for repository maintainer Attique Ur Rehman (@atq013).' -m 'Attribution: AI-generated; automated commit by github-actions[bot].'
           auth=$(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD:refs/heads/main
           echo "Published validated AI-generated content: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Repository maintainer: Attique Ur Rehman (@atq013). Commit author: github-actions[bot]." >> "$GITHUB_STEP_SUMMARY"
