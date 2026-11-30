@@ -74,7 +74,18 @@ export async function mistralCompletion({apiKey,model,prompt,fetcher=fetch,maxTo
   if(typeof apiKey!=='string'||!apiKey.trim())throw new Error('MISTRAL_API_KEY is missing. Add it as a GitHub Actions secret; never put a key in the repository.');
   if(prompt.length>450000)throw new Error('Research prompt exceeds cloud input budget; no model call made');
   const res=await fetcher(endpoint,{method:'POST',headers:{'Authorization':`Bearer ${apiKey}`,'Content-Type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model,messages:[{role:'user',content:prompt+'\nRequired JSON schema: '+JSON.stringify(outputSchema)}],response_format:{type:'json_object'},temperature:0.3,max_tokens:maxTokens,stream:false})});
-  if(!res.ok){await res.body?.cancel();if(res.status===429||res.status===402)throw new Error(`Mistral free allowance/rate limit reached (HTTP ${res.status}); stop without retry or paid fallback.`);if([401,403].includes(res.status))throw new Error(`Mistral authentication/access rejected (HTTP ${res.status}); check repository secret and free-mode access.`);throw new Error(`Mistral API request failed (HTTP ${res.status}); no automatic transport retry.`);}
+  if(!res.ok){
+    if(res.status===402){
+      // Report only known numeric billing codes and our own descriptions, never a raw API body.
+      let code;try{const payload=JSON.parse(await boundedText(res));const value=payload?.code??payload?.error?.code;if(/^23[0-9]{2}$/.test(String(value)))code=String(value);}catch{}
+      const causes={'2300':'monthly spending cap reached','2301':'workspace spending limit reached','2302':'payment failure','2303':'included API budget exhausted','2304':'included Vibe budget exhausted','2308':'prepaid balance depleted','2309':'spending limit reached','2310':'spending limit reached','2311':'spending limit reached','2312':'spending limit reached','2313':'spending limit reached'};
+      throw new Error(`Mistral billing/budget restriction (HTTP 402${code?`, code ${code}`:''}): ${causes[code]||'account billing condition not identified'}. Check Mistral Admin Subscription and Limits; stop without retry or paid fallback.`);
+    }
+    await res.body?.cancel();
+    if(res.status===429)throw new Error('Mistral request/token rate limit reached (HTTP 429); stop without retry or paid fallback.');
+    if([401,403].includes(res.status))throw new Error(`Mistral authentication/access rejected (HTTP ${res.status}); check repository secret and free-mode access.`);
+    throw new Error(`Mistral API request failed (HTTP ${res.status}); no automatic transport retry.`);
+  }
   const data=JSON.parse(await boundedText(res));const choice=data.choices?.[0];
   if(choice?.finish_reason!=='stop'||typeof choice.message?.content!=='string')throw new Error('Mistral response incomplete or unsupported; no drafts released from this attempt');
   const generated=JSON.parse(choice.message.content);

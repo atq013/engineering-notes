@@ -1,4 +1,4 @@
-name: Engineering Content Agent (Mistral cloud owner review)
+name: Engineering Content Agent (Gemini cloud owner review)
 on:
   schedule:
     # 05:15 UTC = 10:15 Asia/Karachi, Monday-Saturday.
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Test the isolated pipeline without Mistral API calls
+        description: Test the isolated pipeline without Gemini API calls
         type: boolean
         default: true
       count:
@@ -45,13 +45,13 @@ jobs:
       - name: Offline fixture test (no model calls)
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
         run: npm run agent:cloud -- --test-fixture --mode=mixed --count=2
-      - name: Research, write and validate (Mistral cloud)
+      - name: Research, write and validate (Gemini cloud)
         id: live
         if: github.event_name == 'schedule' || !inputs.dry_run
         env:
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-          MISTRAL_FREE_MODE_CONFIRMED: ${{ vars.MISTRAL_FREE_MODE_CONFIRMED }}
-          MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL || 'mistral-small-latest' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_MODE_CONFIRMED: ${{ vars.GEMINI_FREE_MODE_CONFIRMED }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           CANDIDATE_COUNT: ${{ inputs.count || '1' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then

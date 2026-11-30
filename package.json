@@ -19,8 +19,8 @@
     "test:agent": "node --test scripts/agent/policy.test.mjs",
     "agent:local": "node --experimental-strip-types scripts/run-local-content-agent.mjs",
     "test:local-agent": "node --test scripts/agent/local-policy.test.mjs",
-    "agent:cloud": "node --experimental-strip-types scripts/run-local-content-agent.mjs --provider=mistral",
-    "test:cloud-agent": "node --test scripts/agent/mistral-cloud.test.mjs"
+    "agent:cloud": "node --experimental-strip-types scripts/run-local-content-agent.mjs --provider=gemini",
+    "test:cloud-agent": "node --test scripts/agent/mistral-cloud.test.mjs scripts/agent/gemini-cloud.test.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.0",

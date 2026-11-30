@@ -9,11 +9,13 @@ import { validateContent } from './validate-content.mjs';
 import { makeGenerationPrompt, makeRepairPrompt } from './agent/local-prompt.mjs';
 import { validateWithRepairs, MAX_REVISION_ATTEMPTS } from './agent/local-retry.mjs';
 import { cloudModel, gatherResearch, groundPrompt, checkGroundedSources, mistralCompletion } from './agent/mistral-cloud.mjs';
+import { geminiModel, geminiCompletion } from './agent/gemini-cloud.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const agent=join(root,'.engineering-agent');
 const options=parseOptions(process.argv.slice(2));
-const cloud=options.provider==='mistral';
+const gemini=options.provider==='gemini';
+const cloud=gemini||options.provider==='mistral';
 const runs=join(agent,cloud?'cloud-runs':'local-runs');
 const history=join(agent,'cloud-history');
 const lock=join(agent,cloud?'cloud-execution.lock':'local-execution.lock');
@@ -27,7 +29,7 @@ if(cloud)await mkdir(history,{recursive:true});
 const log=async (name,value)=>writeFile(join(out,name),redact(value));
 const check=async(name,args,cwd)=>{
   const npm=process.env.npm_execpath;
-  const result=spawnSync(npm?process.execPath:process.platform==='win32'?'npm.cmd':'npm',npm?[npm,...args]:args,{cwd,encoding:'utf8',shell:!npm&&process.platform==='win32',windowsHide:true,timeout:10*60*1000,maxBuffer:16*1024*1024,env:Object.fromEntries(Object.entries({...process.env,CI:'true'}).filter(([key])=>!['MISTRAL_API_KEY','OPENAI_API_KEY','CODEX_API_KEY'].includes(key.toUpperCase())))});
+  const result=spawnSync(npm?process.execPath:process.platform==='win32'?'npm.cmd':'npm',npm?[npm,...args]:args,{cwd,encoding:'utf8',shell:!npm&&process.platform==='win32',windowsHide:true,timeout:10*60*1000,maxBuffer:16*1024*1024,env:Object.fromEntries(Object.entries({...process.env,CI:'true'}).filter(([key])=>!['GEMINI_API_KEY','GOOGLE_API_KEY','MISTRAL_API_KEY','OPENAI_API_KEY','CODEX_API_KEY'].includes(key.toUpperCase())))});
   await log(`${name}.log`,`${result.stdout||''}\n${result.stderr||''}\n${result.error?.message||''}`);
   const passed=result.status===0&&!result.error;report.checks.push({name,passed,exitCode:result.status});console.log(`${name}: ${passed?'PASS':'FAIL'}`);
   if(!passed) throw new Error(`${name} failed; no review bundle released`);
@@ -94,14 +96,15 @@ async function generateWithCodex(codex,input,attempt,limit){
   }catch(error){row.status='failed';row.error=redact(error.message);throw error;}
 }
 
-async function generateWithMistral(input,attempt,limit,research){
+async function generateWithCloud(input,attempt,limit,research){
   const row={attempt,kind:attempt===0?'initial':'targeted-revision',status:'started'};report.generationAttempts.push(row);
   if(attempt>0)report.revisionAttempts=attempt;
-  console.log(attempt===0?'Writing researched drafts with Mistral API':`Mistral targeted revision ${attempt}/${MAX_REVISION_ATTEMPTS}`);
+  const providerName=gemini?'Gemini':'Mistral';
+  console.log(attempt===0?`Writing researched drafts with ${providerName} API`:`${providerName} targeted revision ${attempt}/${MAX_REVISION_ATTEMPTS}`);
   try{
-    const response=await mistralCompletion({apiKey:process.env.MISTRAL_API_KEY,model:cloudModel(),prompt:groundPrompt(input,research),maxTokens:limit===1?5000:8500});
+    const response=await (gemini?geminiCompletion:mistralCompletion)({apiKey:gemini?process.env.GEMINI_API_KEY:process.env.MISTRAL_API_KEY,model:gemini?geminiModel():cloudModel(),prompt:groundPrompt(input,research),maxTokens:limit===1?5000:8500});
     row.model=response.model;row.usage=response.usage;
-    if(!Array.isArray(response.candidates)||response.candidates.length>limit)throw new Error('Invalid Mistral generation response or candidate budget exceeded');
+    if(!Array.isArray(response.candidates)||response.candidates.length>limit)throw new Error('Invalid cloud generation response or candidate budget exceeded');
     row.status='completed';row.candidates=response.candidates.length;
     const label=attempt===0?'generation':`revision-${attempt}`;await mkdir(join(out,label));
     await writeFile(join(out,label,'response.json'),JSON.stringify({candidates:response.candidates},null,2));
@@ -121,16 +124,18 @@ try{
       if(options.testFixture){
         const { fixtureCandidates }=await import('./agent/local-fixture.mjs');generated=fixtureCandidates(current,clock.date,options.mode).slice(0,report.limit);report.researchEvents=[];report.provider='test-fixture-no-model-call';
       }else if(cloud){
-        report.provider='mistral-api';
-        if(!process.env.MISTRAL_API_KEY?.trim())throw new Error('MISTRAL_API_KEY is missing; configure the Actions secret.');
-        if(process.env.MISTRAL_FREE_MODE_CONFIRMED!=='true')throw new Error('Confirm the Mistral account is in free mode before making API calls (MISTRAL_FREE_MODE_CONFIRMED=true).');
-        cloudModel();
+        report.provider=gemini?'gemini-api':'mistral-api';
+        const keyName=gemini?'GEMINI_API_KEY':'MISTRAL_API_KEY';
+        const flag=gemini?'GEMINI_FREE_MODE_CONFIRMED':'MISTRAL_FREE_MODE_CONFIRMED';
+        if(!process.env[keyName]?.trim())throw new Error(`${keyName} is missing; configure the Actions secret.`);
+        if(process.env[flag]!=='true')throw new Error(`Confirm the API project is in free mode before making API calls (${flag}=true).`);
+        if(gemini)geminiModel();else cloudModel();
         console.log('Fetching approved primary technical references (no search API)');
         research=await gatherResearch({records,date:clock.date,mode:options.mode,limit:report.limit});
         report.researchEvents=research.packs.flatMap(p=>p.references.map(({excerpt,...reference})=>({topic:p.topic,...reference})));
         report.researchFailures=research.failures;
         if(!research.packs.length)throw new Error('No suitable verified primary-source pack could be fetched; no model call made.');
-        generated=await generateWithMistral(makeGenerationPrompt({mode:options.mode,date:clock.date,limit:report.limit,inventory:promptInventory(records)}),0,report.limit,research);
+        generated=await generateWithCloud(makeGenerationPrompt({mode:options.mode,date:clock.date,limit:report.limit,inventory:promptInventory(records)}),0,report.limit,research);
       }else{
         report.provider='codex-cli-chatgpt';codex=codexCommand();
         const status=codexExec(codex,['login','status'],{cwd:root,timeout:30000});await log('codex-auth.log',`${status.stdout||''}\n${status.stderr||''}`);
@@ -157,7 +162,7 @@ try{
         };
         const repaired=await validateWithRepairs(generated,{validate,repair:options.testFixture?null:async(failures,attempt)=>{
           const input=makeRepairPrompt({mode:options.mode,date:clock.date,failures,inventory:promptInventory(records)});
-          return cloud?generateWithMistral(input,attempt,failures.length,research):generateWithCodex(codex,input,attempt,failures.length);
+          return cloud?generateWithCloud(input,attempt,failures.length,research):generateWithCodex(codex,input,attempt,failures.length);
         },canContinue:()=>!options.scheduled||localClock().eligible});
         const accepted=repaired.accepted;report.rejected=repaired.rejected;report.validationAttempts=repaired.history;report.revisionAttempts=repaired.revisionAttempts;
         if(repaired.stopReason)report.revisionStopReason=redact(repaired.stopReason);

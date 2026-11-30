@@ -116,6 +116,6 @@ The optional owner-review agent selects researched Markdown from `content-queue/
 
 Use `npm run agent:local -- --mode=new --count=1` from your normal authenticated Codex CLI environment to prepare one new researched draft for review. The separate local runner supports revisions and optional Windows Task Scheduler integration; it never commits, publishes, or enables scheduling. See [the local agent guide](docs/local-content-agent.md).
 
-### Cloud Mistral content agent (recommended deployment)
+### Cloud Gemini content agent (recommended deployment)
 
-The GitHub-hosted workflow now supports Mistral API generation from fetched primary technical references, fully independent of local Codex or Windows Task Scheduler. See [the cloud setup guide](docs/cloud-content-agent.md) for the repository secret, free-mode confirmation, manual test and disabled-by-default schedule. It only prepares owner-review artifacts.
+The GitHub-hosted workflow now supports Gemini API generation from fetched primary technical references, fully independent of local Codex or Windows Task Scheduler. See [the cloud setup guide](docs/cloud-content-agent.md) for the repository secret, free-mode confirmation, manual test and disabled-by-default schedule. It only prepares owner-review artifacts.
