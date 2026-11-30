@@ -1,0 +1,38 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {editorialPlan,batches,countedFetch} from './editorial-v2.mjs';
+test('daily budget is stable, bounded, and not a mandatory output target',()=>{const date='2026-11-30';const a=editorialPlan({date,scheduled:true,count:1,env:{}});assert.deepEqual(a,editorialPlan({date,scheduled:true,count:20,env:{}}));assert.equal(a.limit,a.selectedBudget);assert.equal(a.maxApiRequests,3);assert.equal(editorialPlan({date,scheduled:true,count:1,publishedToday:a.selectedBudget,env:{}}).limit,0);assert.ok(a.selectedBudget>=1&&a.selectedBudget<=20);assert.ok(editorialPlan({date,scheduled:false,count:1,env:{}}).limit<=1);assert.throws(()=>editorialPlan({date,scheduled:true,count:1,env:{ENGINEERING_MAX_API_REQUESTS:'21'}}));});
+test('bounded batching and actual requests including failed responses',async()=>{assert.deepEqual(batches([1,2,3,4,5]),[[1,2],[3,4],[5]]);const report={apiRequests:0,maxApiRequests:2};let calls=0;const request=countedFetch(report,async()=>{calls++;throw Error('quota');});await assert.rejects(request(),/quota/);await assert.rejects(request(),/quota/);await assert.rejects(request(),/ceiling/);assert.equal(calls,2);assert.equal(report.apiRequests,2);});
+import { gatherResearch, checkGroundedSources } from './mistral-cloud.mjs';
+import { researchPacks } from './research-catalog.mjs';
+import { parseArticle } from './policy.mjs';
+test('mixed research prioritizes a published matching revision with distinct new evidence',async()=>{const pack=researchPacks[0];const markdown=`---\ntitle: JavaScript cancellation and request lifetimes\ndescription: Learn how request cancellation works in JavaScript applications.\nslug: existing-topic\n---\n${pack.urls.map(u=>`[ref](${u})`).join('\n')}`;const research=await gatherResearch({records:[{origin:'published',path:'existing-topic.md',article:parseArticle(markdown),markdown}],date:'2026-11-30',mode:'mixed',limit:2,expanded:true,fetcher:async()=>new Response('<main>'+ 'primary technical reference '.repeat(40)+'</main>',{headers:{'content-type':'text/html'}})});assert.equal(research.packs[0].targetSlug,'existing-topic');assert.equal(research.packs.length,2);const candidate={kind:'revision',slug:'existing-topic',markdown,sources:pack.urls.map(url=>({url}))};assert.equal(checkGroundedSources(candidate,research,markdown),null);assert.match(checkGroundedSources({...candidate,slug:'different-topic'},research,markdown),/target/);});
+
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { parseOptions } from './local-policy.mjs';
+test('workflow routes scheduled runs to V2 planning and publication with adequate time limits',()=>{
+  const workflow=parse(readFileSync(new URL('../../.github/workflows/engineering-content-agent.yml',import.meta.url),'utf8'));
+  assert.deepEqual(workflow.on.schedule,[{cron:'15 5 * * 1-6'}]);
+  assert.equal(workflow.concurrency.group,'engineering-content-agent-main');
+  assert.equal(workflow.concurrency['cancel-in-progress'],false);
+  assert.equal(workflow.permissions.contents,'read');
+  const {prepare,publish}=workflow.jobs;
+  const live=prepare.steps.find(s=>s.id==='live');
+  const scheduled=live.run.match(/npm run agent:cloud -- (.*--scheduled[^\r\n]*)/)[1];
+  assert.doesNotMatch(scheduled,/--count/);
+  const options=parseOptions(['--provider=gemini',...scheduled.trim().split(/\s+/)]);
+  assert.equal(options.mode,'mixed');assert.equal(options.scheduled,true);
+  const date=Array.from({length:28},(_,i)=>`2026-12-${String(i+1).padStart(2,'0')}`).find(date=>editorialPlan({date,...options,env:{}}).limit>2);
+  assert.ok(date);assert.ok(editorialPlan({date,...options,env:{}}).limit>2);
+  assert.match(live.env.ENGINEERING_MAX_API_REQUESTS,/vars\.ENGINEERING_MAX_API_REQUESTS.*'3'/);
+  assert.equal(prepare.steps[0].with['fetch-depth'],0);
+  assert.match(prepare.outputs.base_sha,/steps\.base\.outputs\.sha/);
+  assert.match(publish.steps[0].with.ref,/needs\.prepare\.outputs\.base_sha/);
+  assert.equal(publish.needs,'prepare');assert.match(publish.if,/needs\.prepare\.outputs\.ready == 'true'/);assert.match(publish.if,/ENGINEERING_AUTO_PUBLISH/);
+  assert.equal(publish.permissions.contents,'write');
+  assert.equal(publish.steps.filter(s=>s.run?.includes('scripts/publish-editorial-v2.mjs')).length,1);
+  assert.ok(publish.steps.every(s=>!s.run?.includes('git commit')));
+  assert.ok(publish.steps.some(s=>s.if==='always()'&&s.with?.path==='.engineering-agent/publication/'));
+  assert.ok(prepare['timeout-minutes']>=60);assert.ok(publish['timeout-minutes']>=20*10+20);
+});

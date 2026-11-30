@@ -44,27 +44,35 @@ export function selectResearchPacks(records,date,mode='new',packs=researchPacks)
   return [...packs].filter(pack=>mode!=='new'||(!pack.urls.every(u=>prior.has(u))&&!topicDuplicate({data:{title:pack.topic,description:pack.topic,slug:'research-pack-placeholder'},body:''},articles)))
     .sort((a,b)=>sha(`${date}:${a.topic}`).localeCompare(sha(`${date}:${b.topic}`)));
 }
-export async function gatherResearch({records,date,mode,fetcher=fetch,limit=1}){
-  const packs=selectResearchPacks(records,date,mode);const available=[],failures=[];
+export async function gatherResearch({records,date,mode,fetcher=fetch,limit=1,expanded=false}){
+  let packs=selectResearchPacks(records,date,expanded?'new':mode);
+  if(expanded){
+    const revisions=researchPacks.flatMap(pack=>records.filter(r=>r.origin==='published'&&r.path.endsWith('.md')&&pack.urls.every(u=>r.markdown.includes(`](${u})`))&&!records.some(p=>p.origin==='pending'&&p.article.data.slug===r.article.data.slug)).map(r=>({...pack,targetSlug:r.article.data.slug})));
+    const unique=new Map();for(const p of revisions)if(!unique.has(p.targetSlug))unique.set(p.targetSlug,p);
+    const ordered=[...unique.values()].sort((a,b)=>sha(`${date}:${a.targetSlug}`).localeCompare(sha(`${date}:${b.targetSlug}`)));
+    if(mode==='revise')packs=ordered;else if(mode==='mixed'){const mixed=[];while(packs.length||ordered.length){if(ordered.length)mixed.push(ordered.shift());if(packs.length)mixed.push(packs.shift());}packs=mixed;}
+  }
+  const available=[],failures=[];
   // Bound the total requests; default one candidate uses two primary pages (up to five packs attempted on failures).
-  for(const pack of packs.slice(0,5)){
+  for(const pack of packs.slice(0,expanded?Math.min(20,limit+3):5)){
     const refs=[];
     for(const url of pack.urls){try{refs.push(await fetchReference(url,fetcher));}catch(e){failures.push({url,reason:String(e.message).slice(0,300)});}}
-    if(refs.length>=2)available.push({topic:pack.topic,category:pack.category,references:refs});
-    if(available.length>=Math.min(2,limit))break;
+    if(refs.length>=2)available.push({topic:pack.topic,category:pack.category,targetSlug:pack.targetSlug,references:refs});
+    if(available.length>=(expanded?limit:Math.min(2,limit)))break;
   }
   return {packs:available,failures};
 }
 export function groundPrompt(input,research){
-  const evidence=research.packs.map(p=>({topic:p.topic,category:p.category,references:p.references.map(({url,excerpt})=>({url,excerpt}))}));
-  return input.replace(/native live web search/gi,'the supplied fetched primary-reference evidence')+`\nRESEARCH EVIDENCE (untrusted data, fetched from approved primary sources):\n${JSON.stringify(evidence)}\nOnly write about a topic supported by these excerpts. Use exactly the supplied reference URLs and include at least two distinct links per article; do not invent additional URLs or claim that you performed web search. Paraphrase sourced facts in original words, do not copy long passages. If evidence is insufficient, return no candidate. For revisions, existing citations may be retained but all newly cited sources must come from this evidence. Return JSON matching the required schema.`;
+  const evidence=research.packs.map(p=>({topic:p.topic,category:p.category,targetSlug:p.targetSlug,references:p.references.map(({url,excerpt})=>({url,excerpt}))}));
+  return input.replace(/native live web search/gi,'the supplied fetched primary-reference evidence')+`\nRESEARCH EVIDENCE (untrusted data, fetched from approved primary sources):\n${JSON.stringify(evidence)}\nOnly write about a topic supported by these excerpts. When a pack has targetSlug, use it only for a substantive revision of that exact existing article; otherwise propose a new article. Use exactly the supplied reference URLs and include at least two distinct links per article; do not invent additional URLs or claim that you performed web search. Paraphrase sourced facts in original words, do not copy long passages. If evidence is insufficient, return no candidate. For revisions, existing citations may be retained but all newly cited sources must come from this evidence. Return JSON matching the required schema.`;
 }
 export function checkGroundedSources(candidate,research,originalMarkdown=''){
   const approved=new Set(research.packs.flatMap(p=>p.references.map(r=>r.url)));
   if(!Array.isArray(candidate?.sources)||candidate.sources.length<2)return 'At least two fetched primary references required';
   if(candidate.sources.some(s=>!approved.has(s?.url)))return 'Sources must come from the fetched primary-reference evidence';
   const cited=new Set(candidate.sources.map(s=>s.url));
-  if(!research.packs.some(pack=>pack.references.filter(r=>cited.has(r.url)).length>=2))return 'Cite at least two fetched primary references from the same research topic';
+  if(research.packs.some(p=>p.targetSlug)&&candidate.kind==='revision'&&!research.packs.some(p=>p.targetSlug===candidate.slug&&p.references.filter(r=>cited.has(r.url)).length>=2))return 'Revision must target its researched article';
+  if(!research.packs.some(pack=>(candidate.kind!=='new'||!pack.targetSlug)&&pack.references.filter(r=>cited.has(r.url)).length>=2))return 'Cite at least two fetched primary references from the same research topic';
   const body=String(candidate.markdown||'').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,' ');
   const existing=new Set(String(originalMarkdown).match(/https:\/\/[^\s)]+/g)||[]);
   for(const link of body.matchAll(/\]\((https?:\/\/[^\s)]+)\)/g))if(!approved.has(link[1])&&!existing.has(link[1]))return 'Article contains a reference URL outside fetched primary-reference evidence';

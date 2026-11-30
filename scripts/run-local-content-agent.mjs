@@ -9,6 +9,7 @@ import { validateContent } from './validate-content.mjs';
 import { makeGenerationPrompt, makeRepairPrompt } from './agent/local-prompt.mjs';
 import { validateWithRepairs, MAX_REVISION_ATTEMPTS } from './agent/local-retry.mjs';
 import { cloudModel, gatherResearch, groundPrompt, checkGroundedSources, mistralCompletion } from './agent/mistral-cloud.mjs';
+import { editorialPlan, batches, countedFetch } from './agent/editorial-v2.mjs';
 import { geminiModel, geminiCompletion } from './agent/gemini-cloud.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -23,6 +24,7 @@ const started=new Date(), clock=localClock(started);
 const id=`${clock.date}-${started.toISOString().replace(/[:.]/g,'-')}-${process.pid}`;
 const out=join(runs,id);
 const report={repository:'atq013/engineering-notes',runId:id,startedAt:started.toISOString(),localStart:clock.time,date:clock.date,mode:options.mode,scheduled:options.scheduled,testFixture:options.testFixture,limit:Math.min(options.count,options.scheduled?dailyBudget(clock.date):20),status:'started',accepted:[],rejected:[],checks:[],researchEvents:[],generationAttempts:[],validationAttempts:[],revisionAttempts:0,published:0,commits:[]};
+if(gemini)Object.assign(report,{apiRequests:0,version:2,selectedBudget:dailyBudget(clock.date)});
 let owned=false, staging;
 await mkdir(out,{recursive:true});
 if(cloud)await mkdir(history,{recursive:true});
@@ -102,18 +104,24 @@ async function generateWithCloud(input,attempt,limit,research){
   const providerName=gemini?'Gemini':'Mistral';
   console.log(attempt===0?`Writing researched drafts with ${providerName} API`:`${providerName} targeted revision ${attempt}/${MAX_REVISION_ATTEMPTS}`);
   try{
-    const response=await (gemini?geminiCompletion:mistralCompletion)({apiKey:gemini?process.env.GEMINI_API_KEY:process.env.MISTRAL_API_KEY,model:gemini?geminiModel():cloudModel(),prompt:groundPrompt(input,research),maxTokens:limit===1?5000:8500});
+    const response=await (gemini?geminiCompletion:mistralCompletion)({apiKey:gemini?process.env.GEMINI_API_KEY:process.env.MISTRAL_API_KEY,model:gemini?geminiModel():cloudModel(),prompt:groundPrompt(input,research),...(gemini?{fetcher:countedFetch(report)}:{}),maxTokens:limit===1?5000:8500});
     row.model=response.model;row.usage=response.usage;
     if(!Array.isArray(response.candidates)||response.candidates.length>limit)throw new Error('Invalid cloud generation response or candidate budget exceeded');
     row.status='completed';row.candidates=response.candidates.length;
-    const label=attempt===0?'generation':`revision-${attempt}`;await mkdir(join(out,label));
+    const label=attempt===0?`generation-${report.generationAttempts.length}`:`revision-${attempt}`;await mkdir(join(out,label));
     await writeFile(join(out,label,'response.json'),JSON.stringify({candidates:response.candidates},null,2));
     return response.candidates;
   }catch(error){row.status='failed';row.error=redact(error.message);throw error;}
 }
 
 try{
+  if(gemini){
+    let publishedToday=0;
+    if(!options.testFixture){const git=spawnSync('git',['log','--format=%B','--fixed-strings',`--grep=Engineering-Editorial-Date: ${clock.date}`],{cwd:root,encoding:'utf8',maxBuffer:1024*1024});if(git.status!==0)throw new Error('Cannot verify daily publication history');publishedToday=(git.stdout.match(new RegExp(`^Engineering-Editorial-Date: ${clock.date}$`,'gm'))||[]).length;}
+    Object.assign(report,editorialPlan({date:clock.date,scheduled:options.scheduled,count:options.count,publishedToday}),{publishedToday});if(options.testFixture)report.limit=options.count;
+  }
   if(options.scheduled&&!clock.eligible){report.status='skipped-outside-window';}
+  else if(report.limit===0){report.status='skipped-daily-budget-exhausted';}
   else{
     try{await mkdir(lock);owned=true;}catch(e){if(e.code==='EEXIST'){report.status='skipped-overlap';}else throw e;}
     if(owned){
@@ -131,11 +139,21 @@ try{
         if(process.env[flag]!=='true')throw new Error(`Confirm the API project is in free mode before making API calls (${flag}=true).`);
         if(gemini)geminiModel();else cloudModel();
         console.log('Fetching approved primary technical references (no search API)');
-        research=await gatherResearch({records,date:clock.date,mode:options.mode,limit:report.limit});
-        report.researchEvents=research.packs.flatMap(p=>p.references.map(({excerpt,...reference})=>({topic:p.topic,...reference})));
+        research=await gatherResearch({records,date:clock.date,mode:options.mode,limit:gemini?Math.min(report.limit,report.maxApiRequests*2):report.limit,expanded:gemini});
+        report.researchEvents=research.packs.flatMap(p=>p.references.map(({excerpt,...reference})=>({topic:p.topic,targetSlug:p.targetSlug,...reference})));
         report.researchFailures=research.failures;
         if(!research.packs.length)throw new Error('No suitable verified primary-source pack could be fetched; no model call made.');
-        generated=await generateWithCloud(makeGenerationPrompt({mode:options.mode,date:clock.date,limit:report.limit,inventory:promptInventory(records)}),0,report.limit,research);
+        if(gemini){
+          generated=[];
+          for(const packs of batches(research.packs)){
+            if(report.apiRequests>=report.maxApiRequests||generated.length>=report.limit||(options.scheduled&&!localClock().eligible))break;
+            const limit=Math.min(packs.length,report.limit-generated.length);
+            try{
+              const batch=await generateWithCloud(makeGenerationPrompt({mode:options.mode,date:clock.date,limit,inventory:promptInventory(records)})+`\nPrior batch candidate slugs: ${JSON.stringify(generated.map(c=>c.slug))}. Do not repeat them.`,0,limit,{packs});
+              generated.push(...batch);
+            }catch(error){report.generationStopReason=redact(error.message);if(!generated.length)throw error;break;}
+          }
+        }else {generated=await generateWithCloud(makeGenerationPrompt({mode:options.mode,date:clock.date,limit:report.limit,inventory:promptInventory(records)}),0,report.limit,research);}
       }else{
         report.provider='codex-cli-chatgpt';codex=codexCommand();
         const status=codexExec(codex,['login','status'],{cwd:root,timeout:30000});await log('codex-auth.log',`${status.stdout||''}\n${status.stderr||''}`);
@@ -160,9 +178,11 @@ try{
           if(validation.errors.length){if(original!==null)await writeFile(destination,original);else await unlink(destination);return {ok:false,reason:validation.errors.join('; ')};}
           records.push({origin:'accepted',article:verified.article,path:verified.path,markdown:verified.markdown,sha256:verified.sha256});return {ok:true,value:verified};
         };
-        const repaired=await validateWithRepairs(generated,{validate,repair:options.testFixture?null:async(failures,attempt)=>{
+        const repaired=await validateWithRepairs(generated,{validate,repair:options.testFixture||report.generationStopReason?null:async(failures,attempt)=>{
+          if(gemini)failures=failures.slice(0,2);
           const input=makeRepairPrompt({mode:options.mode,date:clock.date,failures,inventory:promptInventory(records)});
-          return cloud?generateWithCloud(input,attempt,failures.length,research):generateWithCodex(codex,input,attempt,failures.length);
+          const repairResearch=gemini?{packs:research.packs.filter(p=>failures.some(({candidate})=>p.targetSlug===candidate.slug||(!p.targetSlug&&p.references.some(r=>candidate.sources?.some(s=>s.url===r.url))))).slice(0,4)}:research;
+          return cloud?generateWithCloud(input,attempt,failures.length,repairResearch):generateWithCodex(codex,input,attempt,failures.length);
         },canContinue:()=>!options.scheduled||localClock().eligible});
         const accepted=repaired.accepted;report.rejected=repaired.rejected;report.validationAttempts=repaired.history;report.revisionAttempts=repaired.revisionAttempts;
         if(repaired.stopReason)report.revisionStopReason=redact(repaired.stopReason);
@@ -176,7 +196,9 @@ try{
             const manifest=accepted.map(({article,markdown,...rest})=>rest);
             for(const item of accepted){const path=join(target,item.path);await mkdir(resolve(path,'..'),{recursive:true});await writeFile(path,item.markdown,{flag:'wx'});}
             await writeFile(join(release,'manifest.json'),JSON.stringify({runId:id,testFixture:options.testFixture,articles:manifest},null,2));
-            await rename(release,join(out,options.testFixture?'test-review':'review'));
+            const releasePath=join(out,options.testFixture?'test-review':'review');
+            // On Windows filesystem filters can deny directory renames; copy into a fresh destination, and only mark ready once complete.
+            try{await rename(release,releasePath);}catch(error){if(!['EPERM','EXDEV','EACCES'].includes(error.code))throw error;await cp(release,releasePath,{recursive:true,errorOnExist:true,force:false});}
             report.accepted=manifest;report.status=options.testFixture?'fixture-passed':'ready-for-owner-review';
             if(cloud&&!options.testFixture){const stored=join(history,id);await mkdir(stored);await cp(join(out,'review'),join(stored,'review'),{recursive:true});}
           }
@@ -186,9 +208,10 @@ try{
   }
 }catch(error){report.status='failed';report.error=redact(error.message);process.exitCode=1;console.error(report.error);}
 finally{
-  report.finishedAt=new Date().toISOString();await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');
+  report.newArticles=report.accepted.filter(a=>a.kind==='new').map(a=>a.slug);report.updatedArticles=report.accepted.filter(a=>a.kind==='revision').map(a=>a.slug);report.publicationStatus='not-pushed';report.finishedAt=new Date().toISOString();await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');
   const safe=value=>String(value).replace(/[\r\n]+/g,' ').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  await writeFile(join(out,'report.md'),['# Local Engineering Content Agent',`Status: ${safe(report.status)}`,`Mode: ${options.mode}; accepted: ${report.accepted.length}; rejected: ${report.rejected.length}; revision attempts: ${report.revisionAttempts}; published: 0`,...(report.revisionStopReason?[`Revision stopped: ${safe(report.revisionStopReason)}`]:[]),...(report.error?[`Error: ${safe(report.error)}`]:[]),'','## Accepted',...report.accepted.map(x=>`- ${safe(x.kind)}: ${safe(x.title)} (${safe(x.attribution)})`),'','## Rejected',...report.rejected.map(x=>`- ${safe(x.slug)}: ${safe(x.reason)}`),'','## Checks',...report.checks.map(x=>`- ${x.name}: ${x.passed?'PASS':'FAIL'}`),'No commits, pushes, publication or deployment.'].join('\n')+'\n');
+  await writeFile(join(out,'report.md'),['# Engineering Content Agent V2',`Status: ${safe(report.status)}`,`Editorial budget: ${report.selectedBudget??report.limit}; API requests: ${report.apiRequests??0}; request ceiling: ${report.maxApiRequests??'n/a'}`, ...(report.generationStopReason?[`Generation stopped: ${safe(report.generationStopReason)}`]:[]),`Mode: ${options.mode}; accepted: ${report.accepted.length}; rejected: ${report.rejected.length}; revision attempts: ${report.revisionAttempts}; published: 0`,...(report.revisionStopReason?[`Revision stopped: ${safe(report.revisionStopReason)}`]:[]),...(report.error?[`Error: ${safe(report.error)}`]:[]),'','## Accepted',...report.accepted.map(x=>`- ${safe(x.kind)}: ${safe(x.title)} (${safe(x.attribution)})`),'','## Rejected',...report.rejected.map(x=>`- ${safe(x.slug)}: ${safe(x.reason)}`),'','## Checks',...report.checks.map(x=>`- ${x.name}: ${x.passed?'PASS':'FAIL'}`),'No commits, pushes, publication or deployment.'].join('\n')+'\n');
+  if(process.env.GITHUB_OUTPUT&&cloud){const {appendFile}=await import('node:fs/promises');await appendFile(process.env.GITHUB_OUTPUT,`ready=${report.status==='ready-for-owner-review'}\n`);}
   if(process.env.GITHUB_STEP_SUMMARY&&cloud){const {appendFile}=await import('node:fs/promises');await appendFile(process.env.GITHUB_STEP_SUMMARY,await readFile(join(out,'report.md'),'utf8'));}
   if(staging){const rel=relative(resolve(agent),resolve(staging));if(/^local-work-[^/\\]+$/.test(rel))try{await rm(staging,{recursive:true,force:true,maxRetries:1,retryDelay:250});}catch(e){report.cleanupWarning=e.message;await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');}}
   if(owned){await unlink(join(lock,'owner.json')).catch(e=>{if(e.code!=='ENOENT')console.warn('Lock metadata cleanup:',e.message)});await rmdir(lock).catch(e=>console.warn('Lock cleanup:',e.message));}

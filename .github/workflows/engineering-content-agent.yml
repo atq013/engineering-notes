@@ -1,4 +1,4 @@
-name: Engineering Content Agent (Gemini cloud owner review)
+name: Engineering Content Agent V2 (Gemini cloud)
 on:
   schedule:
     # 05:15 UTC = 10:15 Asia/Karachi, Monday-Saturday.
@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       count:
-        description: Maximum candidates (free-mode safety cap)
+        description: Manual-run maximum candidates (scheduled runs use the daily editorial budget)
         type: choice
         options: ['1', '2']
         default: '1'
@@ -27,18 +27,26 @@ jobs:
   prepare:
     if: github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENGINEERING_CLOUD_ENABLED == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Allows checkout, preflight, bounded research and validation; the PKT window guard still applies.
+    timeout-minutes: 90
+    outputs:
+      ready: ${{ steps.live.outputs.ready }}
+      base_sha: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
+      - name: Record exact preparation baseline
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:agent && npm run test:local-agent && npm run test:cloud-agent && node --test scripts/publish-reviewed-articles.test.mjs
+      - run: npm run test:agent && npm run test:local-agent && npm run test:cloud-agent && node --test scripts/publish-reviewed-articles.test.mjs scripts/agent/editorial-v2.test.mjs
       - name: Restore prior pending review history
         if: github.event_name == 'schedule' || !inputs.dry_run
         uses: actions/cache/restore@v4
@@ -56,12 +64,14 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_MODE_CONFIRMED: ${{ vars.GEMINI_FREE_MODE_CONFIRMED }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+          ENGINEERING_MAX_API_REQUESTS: ${{ vars.ENGINEERING_MAX_API_REQUESTS || '3' }}
           CANDIDATE_COUNT: ${{ inputs.count || '1' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            npm run agent:cloud -- --mode=new --count=1 --scheduled
+            # Scheduled Gemini runs derive the ceiling from the Karachi date and API cap.
+            npm run agent:cloud -- --mode=mixed --scheduled
           else
-            npm run agent:cloud -- --mode=new --count="$CANDIDATE_COUNT"
+            npm run agent:cloud -- --mode=mixed --count="$CANDIDATE_COUNT"
           fi
       - name: Save pending review history
         if: steps.live.outcome == 'success'
@@ -93,15 +103,16 @@ jobs:
 
   publish:
     needs: prepare
-    if: success() && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish) || (github.event_name == 'schedule' && vars.ENGINEERING_CLOUD_ENABLED == 'true' && vars.ENGINEERING_AUTO_PUBLISH == 'true'))
+    if: success() && needs.prepare.outputs.ready == 'true' && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish) || (github.event_name == 'schedule' && vars.ENGINEERING_CLOUD_ENABLED == 'true' && vars.ENGINEERING_AUTO_PUBLISH == 'true'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Up to 20 independently tested changes, each with a 10-minute test deadline, plus setup/reporting.
+    timeout-minutes: 240
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.prepare.outputs.base_sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -112,20 +123,16 @@ jobs:
         with:
           name: engineering-agent-${{ github.run_id }}-${{ github.run_attempt }}
           path: .engineering-agent/publish-input
-      - name: Verify live review bundle and revalidate website
-        run: |
-          node --experimental-strip-types scripts/publish-reviewed-articles.mjs .engineering-agent/publish-input
-          npm test
-      - name: Commit and push validated new articles
+      - name: Independently validate, commit and publish editorial changes
         env:
           PUBLISH_TOKEN: ${{ github.token }}
-        run: |
-          git add -- src/content/blog/
-          git diff --cached --quiet && { echo 'No new content to commit'; exit 1; }
-          git diff --cached --name-status
-          git -c user.name='atq013' -c user.email='attiqueurrehman013@gmail.com' commit -m 'content: publish validated AI-generated engineering notes' -m 'Published automatically by Engineering Content Agent for repository maintainer Attique Ur Rehman (@atq013).' -m 'Attribution: AI-generated; automated commit by AI.'
-          auth=$(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD:refs/heads/main
-          echo "Published validated AI-generated content: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
-          echo "Repository maintainer: Attique Ur Rehman (@atq013). Commit author: atq013." >> "$GITHUB_STEP_SUMMARY"
+        run: node --experimental-strip-types scripts/publish-editorial-v2.mjs .engineering-agent/publish-input
+      - name: Upload final publication report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engineering-publication-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .engineering-agent/publication/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14

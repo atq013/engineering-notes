@@ -1,6 +1,6 @@
 # Engineering Notes
 
-An independent, developer-focused technical journal. Astro, TypeScript, Tailwind CSS, Markdown/MDX and static HTML. No database, backend, authentication or paid service. An optional review-only scheduled content agent is disabled by default.
+An independent, developer-focused technical journal. Astro, TypeScript, Tailwind CSS, Markdown/MDX and static HTML. No database, backend, authentication or paid service. An optional cloud content agent can prepare review artifacts and automatically publish validated articles when explicitly enabled.
 
 ## Start locally
 
@@ -118,4 +118,4 @@ Use `npm run agent:local -- --mode=new --count=1` from your normal authenticated
 
 ### Cloud Gemini content agent (recommended deployment)
 
-The GitHub-hosted workflow now supports Gemini API generation from fetched primary technical references, fully independent of local Codex or Windows Task Scheduler. See [the cloud setup guide](docs/cloud-content-agent.md) for the repository secret, free-mode confirmation, manual test and disabled-by-default schedule. It only prepares owner-review artifacts.
+The GitHub-hosted workflow now supports Gemini API generation from fetched primary technical references, fully independent of local Codex or Windows Task Scheduler. See [the cloud setup guide](docs/cloud-content-agent.md) for the repository secret, free-mode confirmation, manual test, scheduled editorial budget and independently validated automatic publication.
