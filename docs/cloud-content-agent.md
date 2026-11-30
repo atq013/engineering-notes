@@ -1,3 +1,5 @@
+> **Optional automatic publication:** the workflow now supports a separately gated publication job. The statements below about review-only behavior apply when `publish` is unchecked and `ENGINEERING_AUTO_PUBLISH` is unset or false. See the publication section at the end.
+
 # Engineering Content Agent — Gemini Cloud
 
 The active design is GitHub-hosted Actions + Gemini API. Your computer, local Codex CLI, and Windows Task Scheduler are not required for scheduled execution. The workflow remains disabled until expressly enabled. The website and shared validators are unchanged.
@@ -39,3 +41,11 @@ Both commands work without an API key or external model call. The adapter tests 
 Official references: [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), [Generate content](https://ai.google.dev/api/generate-content), [Billing](https://ai.google.dev/gemini-api/docs/billing), [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage).
 
 The previous Mistral adapter is retained for regression coverage, but is not used by the GitHub workflow. Mistral returned HTTP 402 because the account's Free plan did not include direct API generation. No paid fallback is configured. A Gemini quota failure or unavailable model stops the job without automatic transport retries. Gemini access and remaining free allowance must be established by a real test.
+
+## Optional automatic publication
+
+After reviewing the generated articles and pushing the implementation yourself, run the workflow manually with `dry_run=false`, `count=1`, and `publish=true` to test one actual publication. The publish job waits for a successful generation job, downloads its specific artifact, revalidates the report and file digests, rejects fixtures, checks AI attribution and duplicate content, and reruns `npm test`. It commits only new Markdown files under `src/content/blog/` using `github-actions[bot]` and pushes without force to main. The generation job stays read-only; only the publication job has repository contents write permission. Any branch restriction or non-fast-forward failure stops the push.
+
+To enable recurring publication, separately set `ENGINEERING_CLOUD_ENABLED=true` (schedule) and `ENGINEERING_AUTO_PUBLISH=true` (publication). Both are disabled by default. The schedule remains Monday–Saturday at 10:15 PKT, subject to the original time guard and free-tier allowance. A generated artifact that fails validation never becomes a commit. Automatic commits use the bot identity, not the maintainer's personal identity, and should not be expected to count as personal GitHub contributions.
+
+After publication, `git pull --ff-only origin main` updates your local checkout so localhost sees the article. A push using `GITHUB_TOKEN` does not normally trigger other GitHub Actions workflows; the separate GitHub Pages deployment remains manual. Netlify deployment behavior depends on its existing repository configuration.

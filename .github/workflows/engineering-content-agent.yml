@@ -9,6 +9,10 @@ on:
         description: Test the isolated pipeline without Gemini API calls
         type: boolean
         default: true
+      publish:
+        description: Commit validated live articles to main (automation identity)
+        type: boolean
+        default: false
       count:
         description: Maximum candidates (free-mode safety cap)
         type: choice
@@ -34,7 +38,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:agent && npm run test:local-agent && npm run test:cloud-agent
+      - run: npm run test:agent && npm run test:local-agent && npm run test:cloud-agent && node --test scripts/publish-reviewed-articles.test.mjs
       - name: Restore prior pending review history
         if: github.event_name == 'schedule' || !inputs.dry_run
         uses: actions/cache/restore@v4
@@ -86,3 +90,41 @@ jobs:
             echo '## Engineering Content Agent: preflight failed' >> "$GITHUB_STEP_SUMMARY"
             echo 'See workflow step logs. No commits or publication.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  publish:
+    needs: prepare
+    if: success() && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish) || (github.event_name == 'schedule' && vars.ENGINEERING_CLOUD_ENABLED == 'true' && vars.ENGINEERING_AUTO_PUBLISH == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: engineering-agent-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .engineering-agent/publish-input
+      - name: Verify live review bundle and revalidate website
+        run: |
+          node --experimental-strip-types scripts/publish-reviewed-articles.mjs .engineering-agent/publish-input
+          npm test
+      - name: Commit and push validated new articles
+        env:
+          PUBLISH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- src/content/blog/
+          git diff --cached --quiet && { echo 'No new content to commit'; exit 1; }
+          git diff --cached --name-status
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'content: publish validated AI-generated engineering notes'
+          auth=$(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD:refs/heads/main
+          echo "Published validated AI-generated content: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
