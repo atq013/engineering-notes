@@ -1,0 +1,5 @@
+---
+import { url } from '../lib/blog';
+import { repo } from '../lib/constants';
+---
+<footer class="site-footer"><div class="shell footer-inner"><div><a class="brand" href={url()}><span class="brand-icon" aria-hidden="true">&lt;/&gt;</span>Engineering<span class="brand-muted">Notes.</span></a><p>Notes on building software that lasts.</p></div><div class="footer-links"><a href={url('about/')}>About</a><a href={url('rss.xml')}>RSS ↗</a><a href={repo} target="_blank" rel="noopener noreferrer">GitHub ↗</a></div><p class="footer-copy">© {new Date().getFullYear()} Engineering Notes. Built with Astro.</p></div></footer>

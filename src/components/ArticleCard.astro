@@ -1,0 +1,10 @@
+---
+import { articleUrl, dateLabel, readingTime, attributionLabel, type Article } from '../lib/blog';
+interface Props { article: Article; feature?: boolean; index?: number; }
+const { article, feature=false, index=0 } = Astro.props;
+const { title, description, category, date, tags, attribution } = article.data;
+---
+<article class:list={['article-card', feature && 'featured-card']} data-article data-category={category} data-tags={JSON.stringify(tags)} data-search={`${title} ${description} ${category} ${tags.join(' ')}`.toLowerCase()}>
+  <a class="card-art" href={articleUrl(article)} aria-hidden="true" tabindex="-1"><span class="art-grid"></span><span class="art-mark" aria-hidden="true">{['{ }','↗','//','[ ]','⌘','≋','::','<>'][index % 8]}</span><span class="art-caption">EN / {category}</span></a>
+  <div class="card-body"><div class="meta-row"><span class="category-label">{category}</span><span class="dot"></span><span>{readingTime(article.body)} min read</span></div><h3><a href={articleUrl(article)}>{title}</a></h3><p>{description}</p><div class="card-bottom"><time datetime={date.toISOString()}>{dateLabel(date)}</time>{attribution !== 'human-written' && <span class="ai-badge">✧ {attributionLabel(attribution)}</span>}<a class="card-arrow" href={articleUrl(article)} aria-label={`Read ${title}`}>↗</a></div></div>
+</article>

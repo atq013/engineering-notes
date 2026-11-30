@@ -1,0 +1,13 @@
+---
+import Base from '../layouts/Base.astro';
+import ArticleCard from '../components/ArticleCard.astro';
+import { allArticles, url } from '../lib/blog';
+import { categories } from '../lib/constants';
+const articles = await allArticles();
+const featured = articles.filter(a => a.data.featured).slice(0, 2);
+const latest = articles.slice(0, 6);
+---
+<Base><div class="shell"><section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="status-dot"></span> AN INDEPENDENT ENGINEERING JOURNAL</div><h1>Build better<br/>software<span class="accent">.</span></h1><p>Thoughtful, practical notes on software engineering, AI, system design and the art of building technology that lasts.</p><div class="hero-actions"><a class="button primary" href={url('blog/')}>Explore articles <span>↗</span></a><a class="plain-link" href={url('about/')}>About the journal <span>→</span></a></div></div><div class="hero-visual" aria-hidden="true"><div class="terminal-top"><span></span><span></span><span></span><small>engineering-notes / index.ts</small></div><div class="terminal-code"><div><i>01</i><span class="code-purple">const</span> principles = [</div><div><i>02</i> &nbsp;<span class="code-green">'clarity over complexity'</span>,</div><div><i>03</i> &nbsp;<span class="code-green">'learn by building'</span>,</div><div><i>04</i> &nbsp;<span class="code-green">'make trade-offs explicit'</span></div><div><i>05</i> ];</div><div><i>06</i></div><div><i>07</i><span class="code-purple">export default</span> principles;</div></div><div class="terminal-foot"><span>● SYSTEM ONLINE</span><span>UTF-8 · TS</span></div></div></section>
+{featured.length > 0 && <section class="section"><div class="section-heading"><div><span class="eyebrow">01 / EDITOR'S PICKS</span><h2>Featured notes</h2></div><a class="plain-link" href={url('blog/')}>All articles →</a></div><div class="featured-grid">{featured.map((article,index) => <ArticleCard article={article} feature index={index}/>)}</div></section>}
+<section class="section"><div class="section-heading"><div><span class="eyebrow">02 / THE ARCHIVE</span><h2>Latest articles</h2></div><a class="plain-link" href={url('blog/')}>View archive →</a></div><div class="article-grid">{latest.map((article,index) => <ArticleCard article={article} index={index+2}/>)}</div></section>
+<section class="topics-section"><div><div class="eyebrow">03 / EXPLORE</div><h2>Find your next rabbit hole.</h2><p>Browse notes by engineering discipline.</p></div><div class="topic-grid">{categories.map(category => <a href={`${url('blog/')}?category=${encodeURIComponent(category)}`}><span>{category}</span><span class="topic-count">{articles.filter(a => a.data.category === category).length} ↗</span></a>)}</div></section></div></Base>
