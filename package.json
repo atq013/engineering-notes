@@ -16,7 +16,11 @@
     "test:content": "node --experimental-strip-types --test scripts/validate-content.test.mjs",
     "agent:prepare": "node --experimental-strip-types scripts/run-content-agent.mjs",
     "agent:dry-run": "node --experimental-strip-types scripts/run-content-agent.mjs --dry-run",
-    "test:agent": "node --test scripts/agent/policy.test.mjs"
+    "test:agent": "node --test scripts/agent/policy.test.mjs",
+    "agent:local": "node --experimental-strip-types scripts/run-local-content-agent.mjs",
+    "test:local-agent": "node --test scripts/agent/local-policy.test.mjs",
+    "agent:cloud": "node --experimental-strip-types scripts/run-local-content-agent.mjs --provider=mistral",
+    "test:cloud-agent": "node --test scripts/agent/mistral-cloud.test.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.0",

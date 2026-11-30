@@ -1,14 +1,19 @@
-name: Engineering Content Agent (owner review)
+name: Engineering Content Agent (Mistral cloud owner review)
 on:
   schedule:
-    # 05:15 UTC = 10:15 Asia/Karachi, Monday–Saturday.
+    # 05:15 UTC = 10:15 Asia/Karachi, Monday-Saturday.
     - cron: '15 5 * * 1-6'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Validate queue without releasing review drafts
+        description: Test the isolated pipeline without Mistral API calls
         type: boolean
         default: true
+      count:
+        description: Maximum candidates (free-mode safety cap)
+        type: choice
+        options: ['1', '2']
+        default: '1'
 permissions:
   contents: read
 concurrency:
@@ -16,11 +21,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENGINEERING_AGENT_ENABLED == 'true')
+    if: github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENGINEERING_CLOUD_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      ENGINEERING_CONTENT_PROVIDER: ${{ vars.ENGINEERING_CONTENT_PROVIDER || 'queue' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,29 +34,55 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:agent
-      - name: Prepare and validate candidates
+      - run: npm run test:agent && npm run test:local-agent && npm run test:cloud-agent
+      - name: Restore prior pending review history
+        if: github.event_name == 'schedule' || !inputs.dry_run
+        uses: actions/cache/restore@v4
+        with:
+          path: .engineering-agent/cloud-history
+          key: engineering-notes-pending-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: engineering-notes-pending-
+      - name: Offline fixture test (no model calls)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: npm run agent:cloud -- --test-fixture --mode=mixed --count=2
+      - name: Research, write and validate (Mistral cloud)
+        id: live
+        if: github.event_name == 'schedule' || !inputs.dry_run
         env:
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          MISTRAL_FREE_MODE_CONFIRMED: ${{ vars.MISTRAL_FREE_MODE_CONFIRMED }}
+          MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL || 'mistral-small-latest' }}
+          CANDIDATE_COUNT: ${{ inputs.count || '1' }}
         run: |
-          if [ "$DRY_RUN" = "true" ]; then
-            npm run agent:dry-run
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            npm run agent:cloud -- --mode=new --count=1 --scheduled
           else
-            npm run agent:prepare
+            npm run agent:cloud -- --mode=new --count="$CANDIDATE_COUNT"
           fi
+      - name: Save pending review history
+        if: steps.live.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .engineering-agent/cloud-history
+          key: engineering-notes-pending-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload review artifacts and execution reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: engineering-agent-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .engineering-agent/runs/**
+          path: |
+            .engineering-agent/cloud-runs/**/report.json
+            .engineering-agent/cloud-runs/**/report.md
+            .engineering-agent/cloud-runs/**/*.log
+            .engineering-agent/cloud-runs/**/review/**
+            .engineering-agent/cloud-runs/**/test-review/**
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
       - name: Report preflight failures
         if: failure()
         run: |
-          if [ ! -d .engineering-agent/runs ]; then
+          if [ ! -d .engineering-agent/cloud-runs ]; then
             echo '## Engineering Content Agent: preflight failed' >> "$GITHUB_STEP_SUMMARY"
-            echo 'No candidate preparation completed. See workflow step logs. No commits or publication.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'See workflow step logs. No commits or publication.' >> "$GITHUB_STEP_SUMMARY"
           fi

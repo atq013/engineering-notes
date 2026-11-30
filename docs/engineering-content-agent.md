@@ -1,3 +1,5 @@
+> **Updated deployment:** the GitHub Actions content workflow now uses Mistral in the cloud; see [Cloud Content Agent](cloud-content-agent.md) for current settings. The instructions below describe the original queue-only local runner and are retained for local/legacy use; do not activate its former schedule variable.
+
 # Engineering Content Agent
 
 This is a **review-only** editorial workflow for `atq013/engineering-notes`, branch `main`. Nothing commits, opens a pull request, pushes, deploys, or changes Git identity. The job has read-only repository permissions and checkout does not persist credentials.
@@ -49,3 +51,7 @@ No automated deployment is configured; the existing GitHub Pages workflow remain
 ## Future generation providers
 
 `ENGINEERING_CONTENT_PROVIDER` selects a registered provider in `scripts/agent/providers.mjs`. The contract is an async function accepting `{ queueDir, date, budget }` and returning `{ name, markdown }[]`. The built-in `queue` adapter simply reads pre-generated Markdown. Unknown providers fail explicitly. Add only vetted, trusted, repository-controlled adapters to the registry, with explicit permissions, timeout, cost/rate limits and source verification. A provider must not write to the site, commit, publish, or alter identity; output still passes the same validation gates. No provider API is configured now.
+
+## Native Codex local runner
+
+For authenticated, native Codex research and writing with owner-review artifacts and optional Windows Task Scheduler integration, see [Local Codex Content Agent](local-content-agent.md). The GitHub queue workflow remains unchanged and no scheduling is activated.
