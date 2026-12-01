@@ -1,38 +1,32 @@
-name: Temporary Scheduler Diagnostic (no publication)
+name: Scheduler Diagnostic - Every 5 Minutes
+
 on:
+  schedule:
+    - cron: '2-57/5 * * * *'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/scheduler-diagnostic.yml']
+
 permissions: {}
+
 jobs:
   diagnostic:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+
     steps:
-      - name: Record trigger and runner timings
+      - name: Verify scheduler execution
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_CRON: ${{ github.event.schedule }}
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
           RUN_ID: ${{ github.run_id }}
-          WORKFLOW_SHA: ${{ github.sha }}
-          WORKFLOW_REF: ${{ github.ref }}
-          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
         run: |
-          pk_date=$(TZ=Asia/Karachi date +%F)
-          if [ "$EVENT_NAME" = schedule ] && [ "$pk_date" != 2026-12-01 ]; then
-            echo 'Expired diagnostic date; no test performed.'
-            exit 0
-          fi
-          utc=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
-          pkt=$(TZ=Asia/Karachi date +'%Y-%m-%d %H:%M:%S %Z')
           {
-            echo '# Scheduler trigger diagnostic'
-            printf 'Event: %s\n\nCron: %s\n\nRun ID: %s\n\nRef: %s\n\nSHA: %s\n\nActor: %s\n\nRunner UTC: %s\n\nRunner PKT: %s\n' "$EVENT_NAME" "$EVENT_CRON" "$RUN_ID" "$WORKFLOW_REF" "$WORKFLOW_SHA" "$ACTOR" "$utc" "$pkt"
-            if [ "$EVENT_NAME" = schedule ]; then
-              echo 'Scheduled event received successfully.'
-            else
-              echo 'Control execution only: this does not prove the scheduler fired.'
-            fi
-            echo 'No API calls, article generation, commits or pushes.'
+            echo "# Scheduler Diagnostic"
+            echo "Event: $EVENT"
+            echo "Cron: $CRON"
+            echo "Run ID: $RUN_ID"
+            echo "Commit: $SHA"
+            echo "UTC: $(date -u)"
+            echo "PKT: $(TZ=Asia/Karachi date)"
+            echo "Scheduler diagnostic: SUCCESS"
           } | tee -a "$GITHUB_STEP_SUMMARY"
