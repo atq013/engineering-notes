@@ -3,6 +3,8 @@ on:
   schedule:
     # 05:15 UTC = 10:15 Asia/Karachi, Monday-Saturday.
     - cron: '15 5 * * 1-6'
+    # Temporary dated scheduler test; remove after verification.
+    - cron: '58 7 1 12 *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -66,8 +68,16 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           ENGINEERING_MAX_API_REQUESTS: ${{ vars.ENGINEERING_MAX_API_REQUESTS || '3' }}
           CANDIDATE_COUNT: ${{ inputs.count || '1' }}
+          TRIGGER_CRON: ${{ github.event.schedule }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$TRIGGER_CRON" = "58 7 1 12 *" ]; then
+            if [ "$(TZ=Asia/Karachi date +%F)" != "2026-12-01" ]; then
+              echo 'Temporary test date expired; skipping.'
+              exit 0
+            fi
+            echo 'Temporary scheduled test: one new editorial candidate.'
+            npm run agent:cloud -- --mode=new --count=1
+          elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             # Scheduled Gemini runs derive the ceiling from the Karachi date and API cap.
             npm run agent:cloud -- --mode=mixed --scheduled
           else

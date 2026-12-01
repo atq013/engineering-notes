@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 import { parseOptions } from './local-policy.mjs';
 test('workflow routes scheduled runs to V2 planning and publication with adequate time limits',()=>{
   const workflow=parse(readFileSync(new URL('../../.github/workflows/engineering-content-agent.yml',import.meta.url),'utf8'));
-  assert.deepEqual(workflow.on.schedule,[{cron:'15 5 * * 1-6'}]);
+  assert.deepEqual(workflow.on.schedule,[{cron:'15 5 * * 1-6'},{cron:'58 7 1 12 *'}]);
   assert.equal(workflow.concurrency.group,'engineering-content-agent-main');
   assert.equal(workflow.concurrency['cancel-in-progress'],false);
   assert.equal(workflow.permissions.contents,'read');
