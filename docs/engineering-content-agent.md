@@ -6,8 +6,8 @@ This is a **review-only** editorial workflow for `atq013/engineering-notes`, bra
 
 ## Schedule and activation
 
-- Monday–Saturday at 05:15 UTC (10:15 AM Pakistan time). No Sunday scheduled trigger.
-- The runner checks the actual Asia/Karachi clock before preparing drafts and again after validation. Delayed scheduled runs outside 10:00–10:59 are skipped. A run that finishes too late releases no draft bundle. GitHub controls queue timing, so this is best-effort execution within the window, not a guaranteed exact launch time.
+- Monday–Saturday at 03:00 UTC (8:00 AM Pakistan time). No Sunday scheduled trigger.
+- The runner checks the actual Asia/Karachi clock before preparing drafts and again after validation. Delayed scheduled runs before 08:00 or on Sunday are skipped. A run that crosses midnight cannot publish under the previous day. GitHub controls queue timing, so this is best-effort execution within the window, not a guaranteed exact launch time.
 - One active workflow per repository branch (concurrency group `engineering-content-agent-main`, no automatic cancellation of running jobs).
 - A date-keyed pseudorandom editorial budget is selected from 1–20 inclusive. The budget is an upper bound, not a commit quota. Reruns on the same date and unchanged queue select the same candidates. The number accepted can be zero.
 - **Disabled by default**. The cron is defined in the workflow file; scheduled jobs are gated on repository variable `ENGINEERING_AGENT_ENABLED=true`. Do not set it until ready to activate. The workflow file is currently local and unpushed.

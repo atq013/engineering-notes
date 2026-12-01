@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 import { parseOptions } from './local-policy.mjs';
 test('workflow routes scheduled runs to V2 planning and publication with adequate time limits',()=>{
   const workflow=parse(readFileSync(new URL('../../.github/workflows/engineering-content-agent.yml',import.meta.url),'utf8'));
-  assert.deepEqual(workflow.on.schedule,[{cron:'15 5 * * 1-6'},{cron:'*/5 13-14 1 12 *'}]);
+  assert.deepEqual(workflow.on.schedule,[{cron:'0 3 * * 1-6'},{cron:'*/5 13-14 1 12 *'}]);
   assert.equal(workflow.concurrency.group,'engineering-content-agent-main');
   assert.equal(workflow.concurrency['cancel-in-progress'],false);
   assert.equal(workflow.permissions.contents,'read');
@@ -37,4 +37,14 @@ test('workflow routes scheduled runs to V2 planning and publication with adequat
   assert.ok(prepare['timeout-minutes']>=60);assert.ok(publish['timeout-minutes']>=20*10+20);
 });
 
-test('scheduled publication must remain in the same eligible morning window',()=>{const report={scheduled:true,date:'2026-12-01'};assert.equal(publicationWindowOpen(report,new Date('2026-12-01T17:15:00Z')),false);assert.equal(publicationWindowOpen(report,new Date('2026-12-01T05:15:00Z')),true);assert.equal(publicationWindowOpen(report,new Date('2026-12-01T06:00:00Z')),false);assert.equal(publicationWindowOpen(report,new Date('2026-12-02T05:15:00Z')),false);assert.equal(publicationWindowOpen({scheduled:false},new Date('2026-12-01T05:15:00Z')),true);});
+test('scheduled publication permits late same-day runs but not midnight rollover or Sunday',()=>{
+  const report={scheduled:true,date:'2026-12-01'};
+  assert.equal(publicationWindowOpen(report,new Date('2026-12-01T02:59:59Z')),false);
+  assert.equal(publicationWindowOpen(report,new Date('2026-12-01T03:00:00Z')),true);
+  assert.equal(publicationWindowOpen(report,new Date('2026-12-01T06:00:00Z')),true);
+  assert.equal(publicationWindowOpen(report,new Date('2026-12-01T18:59:59Z')),true);
+  assert.equal(publicationWindowOpen(report,new Date('2026-12-01T19:00:00Z')),false);
+  assert.equal(publicationWindowOpen(report,new Date('2026-12-02T05:15:00Z')),false);
+  assert.equal(publicationWindowOpen({scheduled:true,date:'2026-12-06'},new Date('2026-12-06T05:15:00Z')),false);
+  assert.equal(publicationWindowOpen({scheduled:false},new Date('2026-12-01T02:00:00Z')),true);
+});

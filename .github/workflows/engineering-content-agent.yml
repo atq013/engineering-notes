@@ -1,8 +1,8 @@
 name: Engineering Content Agent V2 (Gemini cloud)
 on:
   schedule:
-    # 05:15 UTC = 10:15 Asia/Karachi, Monday-Saturday.
-    - cron: '15 5 * * 1-6'
+    # 03:00 UTC = 08:00 Asia/Karachi, Monday-Saturday.
+    - cron: '0 3 * * 1-6'
     # Temporary recurring diagnostic: every 5 minutes, 18:00-19:55 PKT on Dec 1.
     - cron: '*/5 13-14 1 12 *'
   workflow_dispatch:

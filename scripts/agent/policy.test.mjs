@@ -34,12 +34,17 @@ ${'The trade-off is additional modeling complexity; verify the behavior through 
 
 - [TypeScript documentation](https://www.typescriptlang.org/docs/handbook/2/narrowing.html)
 `;
-test('PKT scheduling: Monday–Saturday 10:00 inclusive, 11:00 exclusive, Sunday never',()=>{
-  {assert.equal(localClock(new Date('2026-11-30T04:59:59Z')).eligible,false);assert.equal(localClock(new Date('2026-11-30T05:00:00Z')).eligible,true);assert.equal(localClock(new Date('2026-11-30T05:59:59Z')).eligible,true);assert.equal(localClock(new Date('2026-11-30T06:00:00Z')).eligible,false);}
-  assert.equal(localClock(new Date('2026-12-05T05:30:00Z')).eligible,true);
+test('PKT scheduling: Monday-Saturday 08:00 through end of day, Sunday never',()=>{
+  assert.equal(localClock(new Date('2026-11-30T02:59:59Z')).eligible,false);
+  assert.equal(localClock(new Date('2026-11-30T03:00:00Z')).eligible,true);
+  assert.equal(localClock(new Date('2026-11-30T06:00:00Z')).eligible,true);
+  assert.equal(localClock(new Date('2026-11-30T14:00:00Z')).eligible,true);
+  assert.equal(localClock(new Date('2026-11-30T18:59:59Z')).eligible,true);
+  assert.equal(localClock(new Date('2026-11-30T19:00:00Z')).eligible,false);
+  assert.equal(localClock(new Date('2026-12-05T18:59:59Z')).eligible,true);
   assert.equal(localClock(new Date('2026-12-06T05:30:00Z')).eligible,false);
 });
-test('daily budget stays within 1–20 and retries are stable',()=>{
+test('daily budget stays within 1â€“20 and retries are stable',()=>{
  const values=Array.from({length:365},(_,i)=>dailyBudget(new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10)));assert.ok(values.every(n=>n>=1&&n<=20));assert.equal(new Set(values).size,20);assert.equal(dailyBudget('2026-11-30'),dailyBudget('2026-11-30'));
  assert.deepEqual(dailyOrder([{name:'a'},{name:'b'}],'2026-11-30'),dailyOrder([{name:'b'},{name:'a'}],'2026-11-30'));
 });

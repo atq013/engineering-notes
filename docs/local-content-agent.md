@@ -49,9 +49,9 @@ The PowerShell entry point uses the repository-relative path, resolves the curre
 - Program: `powershell.exe`
 - Arguments: `-NoProfile -File "D:\Projects\Blogs\engineering-notes\scripts\run-engineering-content-agent.ps1" -Scheduled -Mode mixed -Count 2`
 - Start in: `D:\Projects\Blogs\engineering-notes`
-- Trigger: weekly, Monday through Saturday, 10:15 AM when Windows is configured for Pakistan time (`Asia/Karachi` / Pakistan Standard Time). On another system timezone, configure the equivalent time. The runner checks actual Karachi time before generation and before release, independent of the Windows timezone.
+- Trigger: weekly, Monday through Saturday, 8:00 AM when Windows is configured for Pakistan time (`Asia/Karachi` / Pakistan Standard Time). On another system timezone, configure the equivalent time. The runner checks actual Karachi time before generation and before release, independent of the Windows timezone.
 - Run as the same signed-in Windows account that owns the working Codex ChatGPT login. Prefer **Run only when user is logged on** for the initial test. Do not run as SYSTEM or use a different credential store; do not grant elevated privileges.
-- Settings: If the task is already running, **Do not start a new instance**. Leave missed-start catch-up disabled, or accept that the runner will skip outside its 10:00-10:59 PKT window. A scheduled run's limit is the smaller of `-Count` and the date-keyed 1–20 editorial budget. The cap is never a quota.
+- Settings: If the task is already running, **Do not start a new instance**. Leave missed-start catch-up disabled, or accept that the runner will skip outside its 08:00-23:59 PKT window on eligible days. A scheduled run's limit is the smaller of `-Count` and the date-keyed 1–20 editorial budget. The cap is never a quota.
 - Keep the task unregistered or disabled until a live manual run successfully produces a reviewed-ready draft. Do not enable both the GitHub workflow and local scheduling with the expectation of synchronized output; they are separate review paths.
 
 No scheduled task has been created by these scripts. The manual PowerShell wrapper without `-Scheduled` can be used from a normal terminal when ready:

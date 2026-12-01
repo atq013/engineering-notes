@@ -5,7 +5,7 @@ export const TIMEZONE = 'Asia/Karachi';
 const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, year:'numeric', month:'2-digit', day:'2-digit', weekday:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
 export function localClock(now = new Date()) {
   const parts = Object.fromEntries(fmt.formatToParts(now).map(p => [p.type,p.value]));
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, weekday: parts.weekday, time: `${parts.hour}:${parts.minute}`, eligible: parts.weekday !== 'Sun' && parts.hour === '10' };
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, weekday: parts.weekday, time: `${parts.hour}:${parts.minute}`, eligible: parts.weekday !== 'Sun' && Number(parts.hour) >= 8 };
 }
 const digest = value => createHash('sha256').update(value).digest('hex');
 // Date-keyed pseudorandom budget: retries on the same PKT date are reproducible.
