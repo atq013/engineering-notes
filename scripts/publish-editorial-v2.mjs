@@ -2,6 +2,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { preparePublication } from './publish-reviewed-articles.mjs';
+import { publicationWindowOpen } from './agent/editorial-v2.mjs';
 const root=process.cwd(), output=resolve('.engineering-agent/publication');
 await mkdir(output,{recursive:true});
 const report={status:'failed',publicationStatus:'not-pushed',commits:[],published:0};
@@ -12,6 +13,7 @@ try{
   Object.assign(report,bundle.report,{status:'failed',publicationStatus:'not-pushed',commits:[],published:0});
   if(run('git',['status','--porcelain','--untracked-files=no']))throw Error('Tracked working tree must be clean');
   for(const change of bundle.validated){
+    if(!publicationWindowOpen(report))throw Error('Scheduled Pakistan-time publication window closed; no push performed');
     const path=`src/content/blog/${change.path}`;
     await writeFile(join(root,path),change.markdown,change.kind==='new'?{flag:'wx'}:undefined);
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!['PUBLISH_TOKEN','GEMINI_API_KEY','MISTRAL_API_KEY','GOOGLE_API_KEY','OPENAI_API_KEY'].includes(k.toUpperCase())));
@@ -23,6 +25,7 @@ try{
     run('git',['-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`]);
     report.commits.push({sha:run('git',['rev-parse','HEAD']),slug:change.slug,kind:change.kind,status:'local-validated'});
   }
+  if(!publicationWindowOpen(report))throw Error('Scheduled Pakistan-time publication window closed; no push performed');
   const token=process.env.PUBLISH_TOKEN;if(!token)throw Error('Publication token missing');
   const auth=Buffer.from(`x-access-token:${token}`).toString('base64');
   console.log(`::add-mask::${auth}`);
@@ -32,6 +35,6 @@ try{
 }catch(error){report.publicationError=String(error.message).slice(0,2000);process.exitCode=1;console.error(report.publicationError);}
 finally{
   await writeFile(join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
-  const lines=['# Engineering Content Agent V2 publication',`Status: ${report.publicationStatus}`,`Editorial budget: ${report.selectedBudget??'unknown'}; API requests: ${report.apiRequests??'unknown'}; published: ${report.published}`,'## Commits',...report.commits.map(c=>`- ${c.kind}: ${c.slug} — ${c.sha} (${c.status})`),'## Rejected',...(report.rejected||[]).map(c=>`- ${c.slug}: ${c.reason}`),...(report.publicationError?[`Error: ${report.publicationError}`]:[])];
+  const lines=['# Engineering Content Agent V2 publication',`Status: ${report.publicationStatus}`,`Editorial budget: ${report.selectedBudget??'unknown'}; API requests: ${report.apiRequests??'unknown'}; published: ${report.published}`,'## Commits',...report.commits.map(c=>`- ${c.kind}: ${c.slug} â€” ${c.sha} (${c.status})`),'## Rejected',...(report.rejected||[]).map(c=>`- ${c.slug}: ${c.reason}`),...(report.publicationError?[`Error: ${report.publicationError}`]:[])];
   await writeFile(join(output,'report.md'),lines.join('\n')+'\n');if(process.env.GITHUB_STEP_SUMMARY){const {appendFile}=await import('node:fs/promises');await appendFile(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n');}
 }

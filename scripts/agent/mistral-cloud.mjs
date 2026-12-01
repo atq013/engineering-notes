@@ -50,7 +50,7 @@ export async function gatherResearch({records,date,mode,fetcher=fetch,limit=1,ex
     const revisions=researchPacks.flatMap(pack=>records.filter(r=>r.origin==='published'&&r.path.endsWith('.md')&&pack.urls.every(u=>r.markdown.includes(`](${u})`))&&!records.some(p=>p.origin==='pending'&&p.article.data.slug===r.article.data.slug)).map(r=>({...pack,targetSlug:r.article.data.slug})));
     const unique=new Map();for(const p of revisions)if(!unique.has(p.targetSlug))unique.set(p.targetSlug,p);
     const ordered=[...unique.values()].sort((a,b)=>sha(`${date}:${a.targetSlug}`).localeCompare(sha(`${date}:${b.targetSlug}`)));
-    if(mode==='revise')packs=ordered;else if(mode==='mixed'){const mixed=[];while(packs.length||ordered.length){if(ordered.length)mixed.push(ordered.shift());if(packs.length)mixed.push(packs.shift());}packs=mixed;}
+    if(mode==='revise')packs=ordered;else if(mode==='mixed'){const mixed=[];while(packs.length||ordered.length){if(limit===1&&packs.length){mixed.push(packs.shift());}if(ordered.length)mixed.push(ordered.shift());if(packs.length)mixed.push(packs.shift());}packs=mixed;}
   }
   const available=[],failures=[];
   // Bound the total requests; default one candidate uses two primary pages (up to five packs attempted on failures).

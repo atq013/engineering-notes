@@ -44,7 +44,7 @@ test('V2 creates two validated whole-article commits in an isolated repo and rep
   const git=(...args)=>{const r=spawnSync('git',args,{cwd:f.root,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
   git('init','-b','main');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('config','core.autocrlf','false');git('add','src','package.json');git('commit','-m','Fixture baseline');
   const baseline=git('rev-parse','HEAD');const script=fileURLToPath(new URL('./publish-editorial-v2.mjs',import.meta.url));
-  const r=spawnSync(process.execPath,['--experimental-strip-types',script,f.input],{cwd:f.root,encoding:'utf8',env:{...process.env,PUBLISH_TOKEN:''},timeout:60000});assert.equal(r.status,1,r.stderr);assert.match(r.stderr,/Publication token missing/);
+  const r=spawnSync(process.execPath,['--experimental-strip-types',script,f.input],{cwd:f.root,encoding:'utf8',env:Object.fromEntries(Object.entries({...process.env,PUBLISH_TOKEN:''}).filter(([key])=>!['GITHUB_STEP_SUMMARY','GITHUB_OUTPUT','GITHUB_ENV','GITHUB_PATH','GITHUB_STATE'].includes(key))),timeout:60000});assert.equal(r.status,1,r.stderr);assert.match(r.stderr,/Publication token missing/);
   const final=JSON.parse(await readFile(join(f.root,'.engineering-agent/publication/report.json'),'utf8'));assert.equal(final.publicationStatus,'not-pushed');assert.equal(final.published,0);assert.equal(final.commits.length,2);assert.equal(git('rev-list','--count',`${baseline}..HEAD`),'2');
   for(const commit of final.commits)assert.equal(git('show','--format=','--name-only',commit.sha),`src/content/blog/${commit.slug}.md`);
 }));
