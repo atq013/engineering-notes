@@ -31,3 +31,7 @@ npm test
 ```
 
 After reviewing and pushing V2, choose the Engineering Content Agent V2 workflow on GitHub. First run `dry_run=true`; then `dry_run=false`, `count=1`, `publish=false` for a live review; finally opt into `publish=true` for an actual publication. If scheduled flags are already enabled, the next schedule will run automatically after the updated workflow is pushed. The existing Gemini secret does not need replacement. No new paid service or Windows scheduler is required.
+
+
+### Temporary scheduler diagnostic (December 1, 2026)
+The production 10:15 AM PKT trigger is unchanged. A temporary five-minute cron during 18:00-19:55 PKT records event type, cron, runner times, branch, SHA, non-secret enable flags, and gate decisions before the editorial job. The test date and hour are checked; one cache-backed live attempt may generate at most one validated new article with up to three Gemini requests. A confirmed test commit uses an `Engineering-Scheduler-Test` trailer, and later trigger runs remain diagnostic-only. If GitHub emits no event there is no runner log. Remove the temporary cron and associated test gates after verification. The expired standalone diagnostic is manual/push-only.

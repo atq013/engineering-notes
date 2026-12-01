@@ -1,9 +1,5 @@
 name: Temporary Scheduler Diagnostic (no publication)
 on:
-  schedule:
-    # December 1, 2026: two opportunities at 13:15 and 13:30 PKT.
-    - cron: '15 8 1 12 *'
-    - cron: '30 8 1 12 *'
   workflow_dispatch:
   push:
     branches: [main]

@@ -3,8 +3,8 @@ on:
   schedule:
     # 05:15 UTC = 10:15 Asia/Karachi, Monday-Saturday.
     - cron: '15 5 * * 1-6'
-    # Temporary dated scheduler test; remove after verification.
-    - cron: '58 7 1 12 *'
+    # Temporary recurring diagnostic: every 5 minutes, 18:00-19:55 PKT on Dec 1.
+    - cron: '*/5 13-14 1 12 *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,8 +26,102 @@ concurrency:
   group: engineering-content-agent-main
   cancel-in-progress: false
 jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.decision.outputs.proceed }}
+      test: ${{ steps.inspect.outputs.test }}
+    steps:
+      - name: Debug trigger and scheduling gates
+        id: inspect
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          RUN_ID: ${{ github.run_id }}
+          CLOUD_ENABLED: ${{ vars.ENGINEERING_CLOUD_ENABLED }}
+          AUTO_PUBLISH: ${{ vars.ENGINEERING_AUTO_PUBLISH }}
+          FREE_MODE: ${{ vars.GEMINI_FREE_MODE_CONFIRMED }}
+        run: |
+          pk_date=$(TZ=Asia/Karachi date +%F)
+          pk_hour=$(TZ=Asia/Karachi date +%H)
+          test=false
+          eligible=true
+          reason='Normal workflow trigger'
+          if [ "$EVENT" = schedule ] && [ "$CRON" = '*/5 13-14 1 12 *' ]; then
+            test=true
+            reason='Five-minute scheduler test received'
+            if [ "$pk_date" != '2026-12-01' ] || { [ "$pk_hour" != 18 ] && [ "$pk_hour" != 19 ]; }; then
+              eligible=false
+              reason='Temporary test window expired; no API request'
+            elif [ "$CLOUD_ENABLED" != true ] || [ "$AUTO_PUBLISH" != true ] || [ "$FREE_MODE" != true ]; then
+              eligible=false
+              reason='Cloud, publication, or free-mode flag not enabled'
+            fi
+          elif [ "$EVENT" = schedule ] && [ "$CLOUD_ENABLED" != true ]; then
+            eligible=false
+            reason='Cloud execution disabled'
+          fi
+          {
+            echo '# Scheduler diagnostics'
+            printf 'Event: %s\nCron: %s\nRun ID: %s\nRef: %s\nSHA: %s\nActor: %s\n' "$EVENT" "$CRON" "$RUN_ID" "$REF" "$SHA" "$ACTOR"
+            printf 'Runner UTC: %s\nRunner PKT: %s\n' "$(date -u +'%F %T')" "$(TZ=Asia/Karachi date +'%F %T')"
+            printf 'Cloud: %s; auto-publish: %s; free-mode confirmation: %s\n' "$CLOUD_ENABLED" "$AUTO_PUBLISH" "$FREE_MODE"
+            printf 'Decision: %s\n' "$reason"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "test=$test" >> "$GITHUB_OUTPUT"
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+      - name: Check whether the one live test attempt was already claimed
+        id: prior
+        if: steps.inspect.outputs.test == 'true' && steps.inspect.outputs.eligible == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .scheduler-test-claim
+          key: engineering-scheduler-test-2026-12-01-v1
+      - name: Claim one bounded live attempt before Gemini is called
+        if: steps.inspect.outputs.test == 'true' && steps.inspect.outputs.eligible == 'true' && steps.prior.outputs.cache-hit != 'true'
+        run: echo "$GITHUB_RUN_ID" > .scheduler-test-claim
+      - name: Persist test-attempt claim
+        id: claim
+        if: steps.inspect.outputs.test == 'true' && steps.inspect.outputs.eligible == 'true' && steps.prior.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .scheduler-test-claim
+          key: engineering-scheduler-test-2026-12-01-v1
+      - name: Verify persisted test claim before allowing generation
+        id: verify_claim
+        if: steps.inspect.outputs.test == 'true' && steps.inspect.outputs.eligible == 'true' && steps.prior.outputs.cache-hit != 'true' && steps.claim.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: .scheduler-test-claim
+          key: engineering-scheduler-test-2026-12-01-v1
+          lookup-only: true
+      - name: Record final trigger decision
+        id: decision
+        env:
+          ELIGIBLE: ${{ steps.inspect.outputs.eligible }}
+          TEST: ${{ steps.inspect.outputs.test }}
+          ALREADY_CLAIMED: ${{ steps.prior.outputs.cache-hit }}
+          CLAIM_OUTCOME: ${{ steps.claim.outcome }}
+          CLAIM_VERIFIED: ${{ steps.verify_claim.outputs.cache-hit }}
+        run: |
+          proceed=$ELIGIBLE
+          if [ "$TEST" = true ] && [ "$ELIGIBLE" = true ]; then
+            if [ "$ALREADY_CLAIMED" = true ]; then
+              proceed=false
+              echo 'Scheduled heartbeat received; live test already attempted. No more Gemini calls.' | tee -a "$GITHUB_STEP_SUMMARY"
+            elif [ "$CLAIM_OUTCOME" != success ] || [ "$CLAIM_VERIFIED" != true ]; then
+              proceed=false
+              echo 'Could not persist test claim; no Gemini call.' | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
   prepare:
-    if: github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENGINEERING_CLOUD_ENABLED == 'true')
+    needs: trigger
+    if: needs.trigger.outputs.proceed == 'true' && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENGINEERING_CLOUD_ENABLED == 'true')
     runs-on: ubuntu-latest
     # Allows checkout, preflight, bounded research and validation; the PKT window guard still applies.
     timeout-minutes: 90
@@ -68,15 +162,19 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           ENGINEERING_MAX_API_REQUESTS: ${{ vars.ENGINEERING_MAX_API_REQUESTS || '3' }}
           CANDIDATE_COUNT: ${{ inputs.count || '1' }}
-          TRIGGER_CRON: ${{ github.event.schedule }}
+          SCHEDULER_TEST: ${{ needs.trigger.outputs.test }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$TRIGGER_CRON" = "58 7 1 12 *" ]; then
+          if [ "$SCHEDULER_TEST" = true ]; then
             if [ "$(TZ=Asia/Karachi date +%F)" != "2026-12-01" ]; then
               echo 'Temporary test date expired; skipping.'
               exit 0
             fi
-            echo 'Temporary scheduled test: one new editorial candidate.'
-            npm run agent:cloud -- --mode=new --count=1
+            if git log --format=%B --fixed-strings --grep='Engineering-Scheduler-Test: 2026-12-01' | grep -qx 'Engineering-Scheduler-Test: 2026-12-01'; then
+              echo 'Test publication already present on main; skipping.'
+              exit 0
+            fi
+            echo 'Temporary scheduled test: one new editorial candidate, maximum three API requests.'
+            ENGINEERING_MAX_API_REQUESTS=3 npm run agent:cloud -- --mode=new --count=1
           elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             # Scheduled Gemini runs derive the ceiling from the Karachi date and API cap.
             npm run agent:cloud -- --mode=mixed --scheduled
@@ -112,7 +210,7 @@ jobs:
           fi
 
   publish:
-    needs: prepare
+    needs: [trigger, prepare]
     if: success() && needs.prepare.outputs.ready == 'true' && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish) || (github.event_name == 'schedule' && vars.ENGINEERING_CLOUD_ENABLED == 'true' && vars.ENGINEERING_AUTO_PUBLISH == 'true'))
     runs-on: ubuntu-latest
     # Up to 20 independently tested changes, each with a 10-minute test deadline, plus setup/reporting.
@@ -136,6 +234,7 @@ jobs:
       - name: Independently validate, commit and publish editorial changes
         env:
           PUBLISH_TOKEN: ${{ github.token }}
+          ENGINEERING_SCHEDULER_TEST: ${{ needs.trigger.outputs.test }}
         run: node --experimental-strip-types scripts/publish-editorial-v2.mjs .engineering-agent/publish-input
       - name: Upload final publication report
         if: always()

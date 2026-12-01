@@ -10,6 +10,8 @@ const run=(command,args,env=process.env)=>{const r=spawnSync(command,args,{cwd:r
 try{
   const bundle=await preparePublication(resolve(process.argv[2]),root,{write:false});
   if(bundle.report.version!==2)throw Error('V2 publication requires a V2 editorial report');
+  const schedulerTest=process.env.ENGINEERING_SCHEDULER_TEST==='true';
+  if(schedulerTest&&(bundle.report.date!=='2026-12-01'||bundle.validated.length!==1||bundle.validated[0].kind!=='new'))throw Error('Scheduler test requires exactly one validated new article on the test date');
   Object.assign(report,bundle.report,{status:'failed',publicationStatus:'not-pushed',commits:[],published:0});
   if(run('git',['status','--porcelain','--untracked-files=no']))throw Error('Tracked working tree must be clean');
   for(const change of bundle.validated){
@@ -22,7 +24,7 @@ try{
     const log=run(npm?process.execPath:process.platform==='win32'?'npm.cmd':'npm',testArgs,env);await writeFile(join(output,`${change.slug}.log`),log+'\n');
     run('git',['add','--',path]);
     if(run('git',['diff','--cached','--name-only'])!==path)throw Error('Unexpected staged changes');
-    run('git',['-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`]);
+    run('git',['-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`,...(schedulerTest?['-m',`Engineering-Scheduler-Test: ${bundle.report.date}`]:[])]);
     report.commits.push({sha:run('git',['rev-parse','HEAD']),slug:change.slug,kind:change.kind,status:'local-validated'});
   }
   if(!publicationWindowOpen(report))throw Error('Scheduled Pakistan-time publication window closed; no push performed');
