@@ -46,5 +46,10 @@ test('V2 creates two validated whole-article commits in an isolated repo and rep
   const baseline=git('rev-parse','HEAD');const script=fileURLToPath(new URL('./publish-editorial-v2.mjs',import.meta.url));
   const r=spawnSync(process.execPath,['--experimental-strip-types',script,f.input],{cwd:f.root,encoding:'utf8',env:Object.fromEntries(Object.entries({...process.env,PUBLISH_TOKEN:''}).filter(([key])=>!['GITHUB_STEP_SUMMARY','GITHUB_OUTPUT','GITHUB_ENV','GITHUB_PATH','GITHUB_STATE'].includes(key))),timeout:60000});assert.equal(r.status,1,r.stderr);assert.match(r.stderr,/Publication token missing/);
   const final=JSON.parse(await readFile(join(f.root,'.engineering-agent/publication/report.json'),'utf8'));assert.equal(final.publicationStatus,'not-pushed');assert.equal(final.published,0);assert.equal(final.commits.length,2);assert.equal(git('rev-list','--count',`${baseline}..HEAD`),'2');
-  for(const commit of final.commits)assert.equal(git('show','--format=','--name-only',commit.sha),`src/content/blog/${commit.slug}.md`);
+  for(const commit of final.commits){
+    assert.equal(git('show','--format=','--name-only',commit.sha),`src/content/blog/${commit.slug}.md`);
+    assert.equal(git('show','-s','--format=%an <%ae>',commit.sha),'atq013 <attiqueurrehman013@gmail.com>');
+    assert.equal(git('show','-s','--format=%cn <%ce>',commit.sha),'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>');
+    assert.match(git('show','-s','--format=%B',commit.sha),/Published automatically by Engineering Content Agent V2/);
+  }
 }));

@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 import { parseOptions } from './local-policy.mjs';
 test('workflow routes scheduled runs to V2 planning and publication with adequate time limits',()=>{
   const workflow=parse(readFileSync(new URL('../../.github/workflows/engineering-content-agent.yml',import.meta.url),'utf8'));
-  assert.deepEqual(workflow.on.schedule,[{cron:'0 3 * * 1-6'},{cron:'*/5 13-14 1 12 *'}]);
+  assert.deepEqual(workflow.on.schedule,[{cron:'0 3 * * 1-6'}]);
   assert.equal(workflow.concurrency.group,'engineering-content-agent-main');
   assert.equal(workflow.concurrency['cancel-in-progress'],false);
   assert.equal(workflow.permissions.contents,'read');
@@ -29,7 +29,7 @@ test('workflow routes scheduled runs to V2 planning and publication with adequat
   assert.equal(prepare.steps[0].with['fetch-depth'],0);
   assert.match(prepare.outputs.base_sha,/steps\.base\.outputs\.sha/);
   assert.match(publish.steps[0].with.ref,/needs\.prepare\.outputs\.base_sha/);
-  assert.deepEqual(publish.needs,['trigger','prepare']);assert.equal(prepare.needs,'trigger');assert.match(prepare.if,/needs\.trigger\.outputs\.proceed/);assert.ok(workflow.jobs.trigger.steps.some(s=>s.uses==='actions/cache/save@v4'));assert.match(publish.if,/needs\.prepare\.outputs\.ready == 'true'/);assert.match(publish.if,/ENGINEERING_AUTO_PUBLISH/);
+  assert.deepEqual(publish.needs,['trigger','prepare']);assert.equal(prepare.needs,'trigger');assert.match(prepare.if,/needs\.trigger\.outputs\.proceed/);assert.equal(workflow.jobs.trigger.outputs.proceed, '${{ steps.inspect.outputs.proceed }}');assert.match(publish.if,/needs\.prepare\.outputs\.ready == 'true'/);assert.match(publish.if,/ENGINEERING_AUTO_PUBLISH/);
   assert.equal(publish.permissions.contents,'write');
   assert.equal(publish.steps.filter(s=>s.run?.includes('scripts/publish-editorial-v2.mjs')).length,1);
   assert.ok(publish.steps.every(s=>!s.run?.includes('git commit')));
