@@ -34,7 +34,12 @@ test('workflow routes scheduled runs to V2 planning and publication with adequat
   assert.match(workflow.jobs.trigger.steps[0].run,/PRODUCTION_SCHEDULE.*CLOUD_ENABLED/);
   assert.match(live.run,/PRODUCTION_SCHEDULE.*then\s+npm run agent:queue-cloud -- --scheduled/);
   const queueBudget = editorialPlan({date,...options,queue:true,env:{}}).selectedBudget;
-  assert.ok(queueBudget >= 1 && queueBudget <= 3);
+  assert.ok(queueBudget >= 1 && queueBudget <= 5);
+  const budgets = new Set(Array.from({length:28},(_,i)=>{
+    const day = `2026-12-${String(i+1).padStart(2,'0')}`;
+    return editorialPlan({date:day,...options,queue:true,env:{}}).selectedBudget;
+  }));
+  assert.deepEqual([...budgets].sort(),[1,2,3,4,5]);
   assert.equal(editorialPlan({date,...options,queue:true,publishedToday:queueBudget}).limit,0);
   assert.match(publish.if,/ENGINEERING_QUEUE_SCHEDULE_ENABLED/);
   assert.equal(prepare.steps[0].with['fetch-depth'],0);
