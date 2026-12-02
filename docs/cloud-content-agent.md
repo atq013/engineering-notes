@@ -20,6 +20,12 @@ Set the following repository variables under **Settings > Secrets and variables 
 
 The cron is 03:00 UTC / 08:00 PKT, Monday through Saturday. The same-day Karachi time guard permits a delayed start after 08:00 PKT and rejects Sunday and midnight rollover. Look for **Event: schedule** in the trigger summary to verify that GitHub delivered the event. A green manual dispatch confirms the manual path only. The independent scheduler probe can test event delivery without accessing the queue.
 
+### Temporary five-minute publication test
+
+Set `ENGINEERING_QUEUE_TEST_DATE` to the current Pakistan date in `YYYY-MM-DD` format, with the two schedule variables above enabled and at least one approved draft in `content-queue/`. The temporary cron fires five minutes apart at minutes 02, 07, 12, and so on. GitHub can delay delivery. The test uses the manual one-article budget bypass and records a test-date trailer on the published commit. After one successful push, later test runs for that date skip publication. An empty or rejected queue produces no commit.
+
+Confirm the trigger says `Event: schedule` and `One-article scheduler publication test`, then check the publication commit and Pages deployment. Remove `ENGINEERING_QUEUE_TEST_DATE` and the temporary cron entry after verification. The regular schedule stays at 08:00 PKT.
+
 ## Queue rules and safeguards
 
 - Keep approved new articles as plain Markdown in `content-queue/`. The filename must match the frontmatter slug. The publisher preserves the reviewed Markdown and AI attribution.

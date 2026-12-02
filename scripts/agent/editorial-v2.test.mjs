@@ -13,7 +13,6 @@ import { parse } from 'yaml';
 import { parseOptions } from './local-policy.mjs';
 test('workflow routes scheduled runs to V2 planning and publication with adequate time limits',()=>{
   const workflow=parse(readFileSync(new URL('../../.github/workflows/engineering-content-agent.yml',import.meta.url),'utf8'));
-  assert.deepEqual(workflow.on.schedule,[{cron:'0 3 * * 1-6'}]);
   assert.equal(workflow.concurrency.group,'engineering-content-agent-main');
   assert.equal(workflow.concurrency['cancel-in-progress'],false);
   assert.equal(workflow.permissions.contents,'read');
@@ -26,10 +25,14 @@ test('workflow routes scheduled runs to V2 planning and publication with adequat
   const date=Array.from({length:28},(_,i)=>`2026-12-${String(i+1).padStart(2,'0')}`).find(date=>editorialPlan({date,...options,env:{}}).limit>2);
   assert.ok(date);assert.ok(editorialPlan({date,...options,env:{}}).limit>2);
   assert.equal(editorialPlan({date,...options,queue:true,env:{}}).maxApiRequests,0);
-  assert.deepEqual(Object.keys(live.env),['CANDIDATE_COUNT','TEST_BYPASS_BUDGET']);
+  assert.deepEqual(Object.keys(live.env),['CANDIDATE_COUNT','TEST_BYPASS_BUDGET','QUEUE_TEST_DATE']);
   assert.equal(workflow.on.workflow_dispatch.inputs.test_bypass_budget.default,false);
   assert.match(live.run,/workflow_dispatch.*TEST_BYPASS_BUDGET/);
   assert.match(live.run,/--count=1 --test-bypass-budget/);
+  assert.deepEqual(workflow.on.schedule.map(item=>item.cron),['0 3 * * 1-6','2-57/5 * * * *']);
+  assert.match(workflow.jobs.trigger.steps[0].run,/QUEUE_TEST_DATE.*Asia\/Karachi/);
+  assert.match(live.run,/Engineering-Queue-Test-Date/);
+  assert.match(publish.steps.find(step=>step.env?.PUBLISH_TOKEN).env.QUEUE_TEST_DATE,/needs\.trigger/);
   assert.match(publish.if,/ENGINEERING_QUEUE_SCHEDULE_ENABLED/);
   assert.equal(prepare.steps[0].with['fetch-depth'],0);
   assert.match(prepare.outputs.base_sha,/steps\.base\.outputs\.sha/);
