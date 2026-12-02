@@ -1,6 +1,14 @@
 name: Build and deploy GitHub Pages
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_ref:
+        description: Published source commit to build and deploy
+        type: string
+        required: true
 permissions:
   contents: read
   pages: write
@@ -13,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22

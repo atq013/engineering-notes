@@ -81,10 +81,10 @@ Import the repository into Netlify. `netlify.toml` specifies the build command, 
 ### GitHub Pages
 
 1. In repository Settings → Pages, select GitHub Actions as the source.
-2. After committing the project and its npm-generated lockfile, run the **Build and deploy GitHub Pages** workflow manually from the Actions tab.
+2. Push the project and its npm-generated lockfile to `main` to deploy, or run **Build and deploy GitHub Pages** manually from the Actions tab.
 3. The workflow sets `SITE_URL=https://<owner>.github.io` and `BASE_PATH=/<repository>` for project-site hosting. If using a custom domain or user-site repository, adjust these values as appropriate.
 
-The Pages deployment workflow intentionally uses only `workflow_dispatch`. The separate content agent can prepare review drafts on a schedule, but never publishes or deploys.
+The Pages workflow deploys on pushes to `main` and can also run manually. After the content agent publishes validated articles, it calls the Pages workflow directly with the published commit SHA. Draft-only and dry-run executions skip deployment.
 
 For other static hosts, set `SITE_URL` (origin) and `BASE_PATH` (mount path), run `npm run build`, and upload `dist/`. Metadata, assets, article links and feed URLs respect the mount path.
 
@@ -100,7 +100,7 @@ src/lib/              Shared categories and article helpers
 src/styles/           Tailwind and site theme styles
 scripts/              Content validation and production output checks
 public/               Static brand assets
-.github/workflows/    Optional manually triggered Pages deployment
+.github/workflows/    GitHub Pages deployment and content workflows
 ```
 
 ## Editorial transparency
@@ -116,6 +116,6 @@ The optional owner-review agent selects researched Markdown from `content-queue/
 
 Use `npm run agent:local -- --mode=new --count=1` from your normal authenticated Codex CLI environment to prepare one new researched draft for review. The separate local runner supports revisions and optional Windows Task Scheduler integration; it never commits, publishes, or enables scheduling. See [the local agent guide](docs/local-content-agent.md).
 
-### Cloud Gemini content agent (recommended deployment)
+### Cloud queue publisher
 
-The GitHub-hosted workflow now supports Gemini API generation from fetched primary technical references, fully independent of local Codex or Windows Task Scheduler. See [the cloud setup guide](docs/cloud-content-agent.md) for the repository secret, free-mode confirmation, manual test, scheduled editorial budget and independently validated automatic publication.
+The GitHub-hosted workflow now uses OpenAI API generation from fetched primary technical references, fully independent of local Codex or Windows Task Scheduler. See [the cloud setup guide](docs/cloud-content-agent.md) for the repository secret, API billing confirmation, manual test, scheduled editorial budget and independently validated automatic publication.

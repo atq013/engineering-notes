@@ -11,12 +11,23 @@ import { validateWithRepairs, MAX_REVISION_ATTEMPTS } from './agent/local-retry.
 import { cloudModel, gatherResearch, groundPrompt, checkGroundedSources, mistralCompletion } from './agent/mistral-cloud.mjs';
 import { editorialPlan, batches, countedFetch } from './agent/editorial-v2.mjs';
 import { geminiModel, geminiCompletion } from './agent/gemini-cloud.mjs';
+import { queueProvider } from './agent/providers.mjs';
+import { verifyQueuedArticle } from './agent/queue-editorial.mjs';
+import { dailyOrder } from './agent/policy.mjs';
+import { openaiModel, openaiCompletion } from './agent/openai-cloud.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const agent=join(root,'.engineering-agent');
 const options=parseOptions(process.argv.slice(2));
-const gemini=options.provider==='gemini';
-const cloud=gemini||options.provider==='mistral';
+const cloudProviders={
+  openai:{name:'OpenAI',key:'OPENAI_API_KEY',flag:'OPENAI_API_BILLING_CONFIRMED',model:openaiModel,complete:openaiCompletion},
+  gemini:{name:'Gemini',key:'GEMINI_API_KEY',flag:'GEMINI_FREE_MODE_CONFIRMED',model:geminiModel,complete:geminiCompletion},
+  mistral:{name:'Mistral',key:'MISTRAL_API_KEY',flag:'MISTRAL_FREE_MODE_CONFIRMED',model:cloudModel,complete:mistralCompletion},
+};
+const provider=cloudProviders[options.provider];
+const queue=options.provider==='queue';
+const cloudV2=queue||['openai','gemini'].includes(options.provider);
+const cloud=queue||Boolean(provider);
 const runs=join(agent,cloud?'cloud-runs':'local-runs');
 const history=join(agent,'cloud-history');
 const lock=join(agent,cloud?'cloud-execution.lock':'local-execution.lock');
@@ -24,7 +35,7 @@ const started=new Date(), clock=localClock(started);
 const id=`${clock.date}-${started.toISOString().replace(/[:.]/g,'-')}-${process.pid}`;
 const out=join(runs,id);
 const report={repository:'atq013/engineering-notes',runId:id,startedAt:started.toISOString(),localStart:clock.time,date:clock.date,mode:options.mode,scheduled:options.scheduled,testFixture:options.testFixture,limit:Math.min(options.count,options.scheduled?dailyBudget(clock.date):20),status:'started',accepted:[],rejected:[],checks:[],researchEvents:[],generationAttempts:[],validationAttempts:[],revisionAttempts:0,published:0,commits:[]};
-if(gemini)Object.assign(report,{apiRequests:0,version:2,selectedBudget:dailyBudget(clock.date)});
+if(cloudV2)Object.assign(report,{apiRequests:0,version:2,selectedBudget:dailyBudget(clock.date)});
 let owned=false, staging;
 await mkdir(out,{recursive:true});
 if(cloud)await mkdir(history,{recursive:true});
@@ -47,7 +58,7 @@ async function loadArticles(dir,origin,relativeDir=''){
     }
   }return result;
 }
-async function inventory(){return [...await loadArticles(join(root,'src','content','blog'),'published'),...await loadArticles(join(root,'content-queue'),'queued')];}
+async function inventory(){return [...await loadArticles(join(root,'src','content','blog'),'published'),...(queue?[]:await loadArticles(join(root,'content-queue'),'queued'))];}
 const digest=records=>hash(JSON.stringify(records.map(({origin,path,sha256})=>({origin,path,sha256}))));
 async function pendingReviews(current){
   const result=[];
@@ -66,6 +77,9 @@ async function pendingReviews(current){
       if(!result.some(r=>r.sha256===a.sha256))result.push({origin:'pending',path:a.path,markdown,sha256:a.sha256,article:parseArticle(markdown)});
     }
   }return result;
+}
+async function queuedCandidates(){
+  return dailyOrder(await queueProvider({queueDir:join(root,'content-queue')}),clock.date);
 }
 function promptInventory(records){
   const data=records.map(r=>({origin:r.origin,path:r.path,markdown:r.markdown}));
@@ -101,10 +115,10 @@ async function generateWithCodex(codex,input,attempt,limit){
 async function generateWithCloud(input,attempt,limit,research){
   const row={attempt,kind:attempt===0?'initial':'targeted-revision',status:'started'};report.generationAttempts.push(row);
   if(attempt>0)report.revisionAttempts=attempt;
-  const providerName=gemini?'Gemini':'Mistral';
+  const providerName=provider.name;
   console.log(attempt===0?`Writing researched drafts with ${providerName} API`:`${providerName} targeted revision ${attempt}/${MAX_REVISION_ATTEMPTS}`);
   try{
-    const response=await (gemini?geminiCompletion:mistralCompletion)({apiKey:gemini?process.env.GEMINI_API_KEY:process.env.MISTRAL_API_KEY,model:gemini?geminiModel():cloudModel(),prompt:groundPrompt(input,research),...(gemini?{fetcher:countedFetch(report)}:{}),maxTokens:limit===1?5000:8500});
+    const response=await provider.complete({apiKey:process.env[provider.key],model:provider.model(),prompt:groundPrompt(input,research),...(cloudV2?{fetcher:countedFetch(report)}:{}),maxTokens:limit===1?5000:8500});
     row.model=response.model;row.usage=response.usage;
     if(!Array.isArray(response.candidates)||response.candidates.length>limit)throw new Error('Invalid cloud generation response or candidate budget exceeded');
     row.status='completed';row.candidates=response.candidates.length;
@@ -115,10 +129,10 @@ async function generateWithCloud(input,attempt,limit,research){
 }
 
 try{
-  if(gemini){
+  if(cloudV2){
     let publishedToday=0;
     if(!options.testFixture){const git=spawnSync('git',['log','--format=%B','--fixed-strings',`--grep=Engineering-Editorial-Date: ${clock.date}`],{cwd:root,encoding:'utf8',maxBuffer:1024*1024});if(git.status!==0)throw new Error('Cannot verify daily publication history');publishedToday=(git.stdout.match(new RegExp(`^Engineering-Editorial-Date: ${clock.date}$`,'gm'))||[]).length;}
-    Object.assign(report,editorialPlan({date:clock.date,scheduled:options.scheduled,count:options.count,publishedToday}),{publishedToday});if(options.testFixture)report.limit=options.count;
+    Object.assign(report,editorialPlan({date:clock.date,scheduled:options.scheduled,count:options.count,publishedToday,queue}),{publishedToday});if(options.testFixture)report.limit=options.count;
   }
   if(options.scheduled&&!clock.eligible){report.status='skipped-outside-window';}
   else if(report.limit===0){report.status='skipped-daily-budget-exhausted';}
@@ -127,23 +141,28 @@ try{
     if(owned){
       await writeFile(join(lock,'owner.json'),JSON.stringify({pid:process.pid,runId:id,startedAt:started.toISOString()},null,2));
       const baseline=await validateContent(join(root,'src','content','blog'));if(baseline.errors.length)throw new Error(`Existing content invalid: ${baseline.errors.join('; ')}`);
-      const current=await inventory(), initial=digest(current), pending=await pendingReviews(current), records=[...current,...pending];
+      const current=await inventory(), initial=digest(current), pending=queue?[]:await pendingReviews(current), records=[...current,...pending];
       let generated,codex,research;
       if(options.testFixture){
         const { fixtureCandidates }=await import('./agent/local-fixture.mjs');generated=fixtureCandidates(current,clock.date,options.mode).slice(0,report.limit);report.researchEvents=[];report.provider='test-fixture-no-model-call';
+      }else if(queue){
+        report.provider='queue';
+        generated=await queuedCandidates();
       }else if(cloud){
-        report.provider=gemini?'gemini-api':'mistral-api';
-        const keyName=gemini?'GEMINI_API_KEY':'MISTRAL_API_KEY';
-        const flag=gemini?'GEMINI_FREE_MODE_CONFIRMED':'MISTRAL_FREE_MODE_CONFIRMED';
+        report.provider=options.provider+'-api';
+        const {key:keyName,flag}=provider;
         if(!process.env[keyName]?.trim())throw new Error(`${keyName} is missing; configure the Actions secret.`);
-        if(process.env[flag]!=='true')throw new Error(`Confirm the API project is in free mode before making API calls (${flag}=true).`);
-        if(gemini)geminiModel();else cloudModel();
+        if(process.env[flag]!=='true'){
+          const requirement=options.provider==='openai'?'OpenAI API billing is configured and usage is approved':'the API project is in free mode';
+          throw new Error(`Confirm ${requirement} before making API calls (${flag}=true).`);
+        }
+        provider.model();
         console.log('Fetching approved primary technical references (no search API)');
-        research=await gatherResearch({records,date:clock.date,mode:options.mode,limit:gemini?Math.min(report.limit,report.maxApiRequests*2):report.limit,expanded:gemini});
+        research=await gatherResearch({records,date:clock.date,mode:options.mode,limit:cloudV2?Math.min(report.limit,report.maxApiRequests*2):report.limit,expanded:cloudV2});
         report.researchEvents=research.packs.flatMap(p=>p.references.map(({excerpt,...reference})=>({topic:p.topic,targetSlug:p.targetSlug,...reference})));
         report.researchFailures=research.failures;
         if(!research.packs.length)throw new Error('No suitable verified primary-source pack could be fetched; no model call made.');
-        if(gemini){
+        if(cloudV2){
           generated=[];
           for(const packs of batches(research.packs)){
             if(report.apiRequests>=report.maxApiRequests||generated.length>=report.limit||(options.scheduled&&!localClock().eligible))break;
@@ -166,8 +185,8 @@ try{
         for(const entry of ['src','public','scripts','package.json','package-lock.json','astro.config.mjs','tsconfig.json'])await cp(join(root,entry),join(site,entry),{recursive:true});
         const blog=join(site,'src','content','blog');
         const validate=async candidate=>{
-          let verified;try{verified=verifyCandidate(candidate,records,{mode:options.mode,date:clock.date});}catch(e){return {ok:false,reason:e.message};}
-          if(cloud&&!options.testFixture){
+          let verified;try{verified=queue&&!options.testFixture?verifyQueuedArticle(candidate,records):verifyCandidate(candidate,records,{mode:options.mode,date:clock.date});}catch(e){return {ok:false,reason:e.message};}
+          if(cloud&&!queue&&!options.testFixture){
             const old=records.find(r=>r.origin==='published'&&r.article.data.slug===verified.slug);
             const grounding=checkGroundedSources(candidate,research,verified.kind==='revision'?old?.markdown:'');if(grounding)return {ok:false,reason:grounding};
           }
@@ -178,10 +197,19 @@ try{
           if(validation.errors.length){if(original!==null)await writeFile(destination,original);else await unlink(destination);return {ok:false,reason:validation.errors.join('; ')};}
           records.push({origin:'accepted',article:verified.article,path:verified.path,markdown:verified.markdown,sha256:verified.sha256});return {ok:true,value:verified};
         };
-        const repaired=await validateWithRepairs(generated,{validate,repair:options.testFixture||report.generationStopReason?null:async(failures,attempt)=>{
-          if(gemini)failures=failures.slice(0,2);
+        const checkedQueue=[];
+        if(queue&&!options.testFixture){
+          for(const candidate of generated){
+            if(checkedQueue.length>=report.limit)break;
+            const result=await validate(candidate);
+            if(result.ok)checkedQueue.push(result.value);
+            else report.rejected.push({slug:candidate.name,reason:result.reason});
+          }
+        }
+        const repaired=queue&&!options.testFixture?{accepted:checkedQueue,rejected:report.rejected,history:[],revisionAttempts:0}:await validateWithRepairs(generated,{validate,repair:options.testFixture||report.generationStopReason?null:async(failures,attempt)=>{
+          if(cloudV2)failures=failures.slice(0,2);
           const input=makeRepairPrompt({mode:options.mode,date:clock.date,failures,inventory:promptInventory(records)});
-          const repairResearch=gemini?{packs:research.packs.filter(p=>failures.some(({candidate})=>p.targetSlug===candidate.slug||(!p.targetSlug&&p.references.some(r=>candidate.sources?.some(s=>s.url===r.url))))).slice(0,4)}:research;
+          const repairResearch=cloudV2?{packs:research.packs.filter(p=>failures.some(({candidate})=>p.targetSlug===candidate.slug||(!p.targetSlug&&p.references.some(r=>candidate.sources?.some(s=>s.url===r.url))))).slice(0,4)}:research;
           return cloud?generateWithCloud(input,attempt,failures.length,repairResearch):generateWithCodex(codex,input,attempt,failures.length);
         },canContinue:()=>!options.scheduled||localClock().eligible});
         const accepted=repaired.accepted;report.rejected=repaired.rejected;report.validationAttempts=repaired.history;report.revisionAttempts=repaired.revisionAttempts;
@@ -189,6 +217,10 @@ try{
         if(!accepted.length){report.status='no-valid-candidates';}
         else{
           await check('validate-content',['run','validate:content'],site);await check('site-test',['test'],site);
+          if(queue){
+            const latest=new Map((await queuedCandidates()).map(({name,markdown})=>[name,hash(markdown)]));
+            if(accepted.some(a=>latest.get(a.path)!==a.sha256))throw new Error('Queued draft changed during validation. Run again.');
+          }
           if(digest(await inventory())!==initial)throw new Error('Published or queued content changed during generation; rerun against the new inventory.');
           if(options.scheduled&&!localClock().eligible){report.status='skipped-window-closed';}
           else{
@@ -200,7 +232,7 @@ try{
             // On Windows filesystem filters can deny directory renames; copy into a fresh destination, and only mark ready once complete.
             try{await rename(release,releasePath);}catch(error){if(!['EPERM','EXDEV','EACCES'].includes(error.code))throw error;await cp(release,releasePath,{recursive:true,errorOnExist:true,force:false});}
             report.accepted=manifest;report.status=options.testFixture?'fixture-passed':'ready-for-owner-review';
-            if(cloud&&!options.testFixture){const stored=join(history,id);await mkdir(stored);await cp(join(out,'review'),join(stored,'review'),{recursive:true});}
+            if(cloud&&!queue&&!options.testFixture){const stored=join(history,id);await mkdir(stored);await cp(join(out,'review'),join(stored,'review'),{recursive:true});}
           }
         }
       }
@@ -210,7 +242,7 @@ try{
 finally{
   report.newArticles=report.accepted.filter(a=>a.kind==='new').map(a=>a.slug);report.updatedArticles=report.accepted.filter(a=>a.kind==='revision').map(a=>a.slug);report.publicationStatus='not-pushed';report.finishedAt=new Date().toISOString();await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');
   const safe=value=>String(value).replace(/[\r\n]+/g,' ').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  await writeFile(join(out,'report.md'),['# Engineering Content Agent V2',`Status: ${safe(report.status)}`,`Editorial budget: ${report.selectedBudget??report.limit}; API requests: ${report.apiRequests??0}; request ceiling: ${report.maxApiRequests??'n/a'}`, ...(report.generationStopReason?[`Generation stopped: ${safe(report.generationStopReason)}`]:[]),`Mode: ${options.mode}; accepted: ${report.accepted.length}; rejected: ${report.rejected.length}; revision attempts: ${report.revisionAttempts}; published: 0`,...(report.revisionStopReason?[`Revision stopped: ${safe(report.revisionStopReason)}`]:[]),...(report.error?[`Error: ${safe(report.error)}`]:[]),'','## Accepted',...report.accepted.map(x=>`- ${safe(x.kind)}: ${safe(x.title)} (${safe(x.attribution)})`),'','## Rejected',...report.rejected.map(x=>`- ${safe(x.slug)}: ${safe(x.reason)}`),'','## Checks',...report.checks.map(x=>`- ${x.name}: ${x.passed?'PASS':'FAIL'}`),'No commits, pushes, publication or deployment.'].join('\n')+'\n');
+  await writeFile(join(out,'report.md'),['# Engineering Content Agent V2',`Status: ${safe(report.status)}`,`Editorial budget: ${report.selectedBudget??report.limit}; API requests: ${report.apiRequests??0}; request ceiling: ${report.maxApiRequests??'n/a'}`, ...(report.generationStopReason?[`Generation stopped: ${safe(report.generationStopReason)}`]:[]),`Provider: ${safe(report.provider??options.provider)}`,`Mode: ${options.mode}; accepted: ${report.accepted.length}; rejected: ${report.rejected.length}; revision attempts: ${report.revisionAttempts}; published: 0`,...(report.revisionStopReason?[`Revision stopped: ${safe(report.revisionStopReason)}`]:[]),...(report.error?[`Error: ${safe(report.error)}`]:[]),'','## Accepted',...report.accepted.map(x=>`- ${safe(x.kind)}: ${safe(x.title)} (${safe(x.attribution)})`),'','## Rejected',...report.rejected.map(x=>`- ${safe(x.slug)}: ${safe(x.reason)}`),'','## Checks',...report.checks.map(x=>`- ${x.name}: ${x.passed?'PASS':'FAIL'}`),'No commits, pushes, publication or deployment.'].join('\n')+'\n');
   if(process.env.GITHUB_OUTPUT&&cloud){const {appendFile}=await import('node:fs/promises');await appendFile(process.env.GITHUB_OUTPUT,`ready=${report.status==='ready-for-owner-review'}\n`);}
   if(process.env.GITHUB_STEP_SUMMARY&&cloud){const {appendFile}=await import('node:fs/promises');await appendFile(process.env.GITHUB_STEP_SUMMARY,await readFile(join(out,'report.md'),'utf8'));}
   if(staging){const rel=relative(resolve(agent),resolve(staging));if(/^local-work-[^/\\]+$/.test(rel))try{await rm(staging,{recursive:true,force:true,maxRetries:1,retryDelay:250});}catch(e){report.cleanupWarning=e.message;await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');}}

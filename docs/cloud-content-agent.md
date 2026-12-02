@@ -1,37 +1,31 @@
 # Engineering Content Agent V2
 
-The agent runs on GitHub-hosted Ubuntu using the existing Gemini Flash-Lite integration, with no local computer or additional service. The website is unchanged.
+The GitHub-hosted workflow publishes prewritten Markdown from `content-queue/`. A maintainer approves a draft for automated publication by committing it to that directory on `main`. Codex can prepare the drafts in a separate session. The publisher makes zero model API requests and uses GitHub's built-in workflow token.
 
-## Configuration and timetable
+## Test a real publication
 
-- Monday through Saturday, 03:00 UTC / 08:00 PKT (8:00 AM). The Karachi 08:00-23:59 eligible-day guard and non-overlapping execution protection remain.
-- Existing `GEMINI_API_KEY` secret, `GEMINI_FREE_MODE_CONFIRMED=true`, `ENGINEERING_CLOUD_ENABLED=true` and `ENGINEERING_AUTO_PUBLISH=true` variables continue to control access, scheduled execution and publication. Set either execution/publication flag to false to pause the corresponding operation. `GEMINI_MODEL` remains optional.
-- Optional `ENGINEERING_MAX_API_REQUESTS` defaults to 3 actual Gemini HTTP requests per run, including corrective requests. Valid values: 1–12. Keep it conservative and verify your actual free allowance and billing project in [AI Studio](https://aistudio.google.com/usage). This cap is not a guarantee of free access; the free-mode flag is an owner attestation, not a billing check.
-- A date-keyed pseudorandom budget of 1–20 editorial changes remains stable on the same PKT date. Live retries deduct already-published V2 changes identified by the commit date trailer. The budget is an upper bound, not an output quota. With the default request ceiling, at most six candidates can be initially generated (fewer if revisions, evidence, quota or time constrain output). Manual live runs remain capped at one or two candidates.
+1. Push the updated workflow and scripts to `main`. Verify **Settings > Pages > Build and deployment > Source** is set to **GitHub Actions**.
+2. Open **Actions > Engineering Content Agent V2 (Queue) > Run workflow**. Select `main`, keep `dry_run=true`, and select `count=1` to validate a real queued draft without committing it.
+3. When the preview has an accepted draft, dispatch again with `dry_run=false`, `publish=true`, and `count=1`. If the daily budget was already spent, retry on the next Karachi calendar date.
+4. Check the summary for `API requests: 0` and `published: 1`. The publication commit adds the article under `src/content/blog/` and removes its source from the queue. The Pages job deploys the exact pushed commit. Check the Pages job and the article URL to confirm deployment.
 
-## Editorial pipeline
+Manual publication runs only on `main` in `atq013/engineering-notes`. Dry runs never invoke the publisher. The workflow needs repository permission for its built-in token to write contents in the publication job, and the `main` rules must allow the push. If GitHub rejects a push, the job fails and the publication report records the failure.
 
-New topics and existing articles with matching curated source packs are interleaved. Two distinct candidates can share a single structured Gemini request; each revision must be grounded in sources for its target and provide genuine reader value. Existing publication metadata and AI attribution are preserved. The same quality, duplicate and schema checks and at most two targeted repair calls remain. HTTP quota, billing, access or transport failure stops further requests; no paid fallback. Retrieved source evidence is not independent proof of every factual statement.
+## Enable scheduled publication
 
-Only complete, independently validated article additions or improvements become commits. The publish job verifies artifact identity, hashes, original revision baseline and source evidence, then runs the complete site test for each change in sequence and commits exactly that Markdown file. The prepare job has a 90-minute timeout (the scheduled PKT window still controls draft release). The publication job has a 240-minute timeout to accommodate up to 20 changes with a 10-minute per-change test deadline, plus setup and reporting. For scheduled runs the publisher also checks the same eligible Karachi calendar day before validation and immediately before pushing; if it closes, no push occurs. One non-force push publishes the complete tested chain; a conflict stops safely. Publication commits record `atq013` as Git author and `github-actions[bot]` as committer. The commit message identifies the automated agent, repository maintainer, and article attribution. No artificial paragraph-level commits. The prepare job stays read-only; publication alone receives write permission.
+Set the following repository variables under **Settings > Secrets and variables > Actions > Variables** after the publication test succeeds:
 
-## Reports and testing
+- `ENGINEERING_QUEUE_SCHEDULE_ENABLED=true` allows scheduled queue runs. It is disabled by default.
+- `ENGINEERING_AUTO_PUBLISH=true` allows a scheduled run to publish. Leave it off for a scheduler-only test.
 
-The prepare artifact records selected budget, remaining limit, attempted API requests, accepted/rejected changes, reasons, usage metadata, and checks. A separate final publication artifact includes commit SHAs and whether the push was confirmed. Both have fourteen-day retention. No eligible draft means publication is skipped. Existing GitHub Pages deployment is manual.
+The cron is 03:00 UTC / 08:00 PKT, Monday through Saturday. The same-day Karachi time guard permits a delayed start after 08:00 PKT and rejects Sunday and midnight rollover. Look for **Event: schedule** in the trigger summary to verify that GitHub delivered the event. A green manual dispatch confirms the manual path only. The independent scheduler probe can test event delivery without accessing the queue.
 
-Run locally without calling Gemini:
+## Queue rules and safeguards
 
-```powershell
-npm run test:agent
-npm run test:local-agent
-npm run test:cloud-agent
-node --test scripts/agent/editorial-v2.test.mjs scripts/publish-reviewed-articles.test.mjs
-npm run agent:cloud -- --test-fixture --mode=mixed --count=2
-npm test
-```
+- Keep approved new articles as plain Markdown in `content-queue/`. The filename must match the frontmatter slug. The publisher preserves the reviewed Markdown and AI attribution.
+- Preparation rejects duplicate slugs, titles or topics, enforces the queue editorial checks, then validates and builds an isolated site copy. Publication checks that each draft still matches the queued source and reruns the site test for each article.
+- Each independent article moves in one commit. A successful non-force push sends the validated commit chain to `main`. Conflicting pushes and validation failures stop publication.
+- The existing date-keyed budget is an upper limit of 1-20 articles per PKT date. Same-day retries deduct confirmed editorial commits. An empty queue or exhausted budget produces no commit. Refill the queue with approved drafts to continue publishing.
+- Ordinary pushes to `main` also run the Pages workflow. The publishing workflow explicitly calls Pages after its own token-authenticated push.
 
-After reviewing and pushing V2, choose the Engineering Content Agent V2 workflow on GitHub. First run `dry_run=true`; then `dry_run=false`, `count=1`, `publish=false` for a live review; finally opt into `publish=true` for an actual publication. If scheduled flags are already enabled, the next schedule will run automatically after the updated workflow is pushed. The existing Gemini secret does not need replacement. No new paid service or Windows scheduler is required.
-
-
-### Scheduler diagnostics
-The content workflow records event type, cron, runner times, branch, SHA, and non-secret flags. The standalone five-minute scheduler probe logs trigger information and uses no Gemini or publication permissions. An Actions run triggered by `schedule` confirms GitHub emitted a scheduled event.
+Inspect the prepare and publication artifacts for candidate counts, rejection reasons, test logs, and pushed commit SHAs. You can preview the queue locally with `npm run agent:queue-cloud -- --count=1`. This command prepares a report and validated artifact without publishing.

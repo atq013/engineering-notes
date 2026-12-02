@@ -19,13 +19,15 @@ test('workflow routes scheduled runs to V2 planning and publication with adequat
   assert.equal(workflow.permissions.contents,'read');
   const {prepare,publish}=workflow.jobs;
   const live=prepare.steps.find(s=>s.id==='live');
-  const scheduled=live.run.match(/npm run agent:cloud -- (.*--scheduled[^\r\n]*)/)[1];
+  const scheduled=live.run.match(/npm run agent:queue-cloud -- (.*--scheduled[^\r\n]*)/)[1];
   assert.doesNotMatch(scheduled,/--count/);
-  const options=parseOptions(['--provider=gemini',...scheduled.trim().split(/\s+/)]);
-  assert.equal(options.mode,'mixed');assert.equal(options.scheduled,true);
+  const options=parseOptions(['--provider=queue','--mode=new',...scheduled.trim().split(/\s+/)]);
+  assert.equal(options.mode,'new');assert.equal(options.scheduled,true);
   const date=Array.from({length:28},(_,i)=>`2026-12-${String(i+1).padStart(2,'0')}`).find(date=>editorialPlan({date,...options,env:{}}).limit>2);
   assert.ok(date);assert.ok(editorialPlan({date,...options,env:{}}).limit>2);
-  assert.match(live.env.ENGINEERING_MAX_API_REQUESTS,/vars\.ENGINEERING_MAX_API_REQUESTS.*'3'/);
+  assert.equal(editorialPlan({date,...options,queue:true,env:{}}).maxApiRequests,0);
+  assert.deepEqual(Object.keys(live.env),['CANDIDATE_COUNT']);
+  assert.match(publish.if,/ENGINEERING_QUEUE_SCHEDULE_ENABLED/);
   assert.equal(prepare.steps[0].with['fetch-depth'],0);
   assert.match(prepare.outputs.base_sha,/steps\.base\.outputs\.sha/);
   assert.match(publish.steps[0].with.ref,/needs\.prepare\.outputs\.base_sha/);
@@ -47,4 +49,21 @@ test('scheduled publication permits late same-day runs but not midnight rollover
   assert.equal(publicationWindowOpen(report,new Date('2026-12-02T05:15:00Z')),false);
   assert.equal(publicationWindowOpen({scheduled:true,date:'2026-12-06'},new Date('2026-12-06T05:15:00Z')),false);
   assert.equal(publicationWindowOpen({scheduled:false},new Date('2026-12-01T02:00:00Z')),true);
+});
+
+test('Pages deploys from main pushes and the exact successfully published commit',()=>{
+  const agent=parse(readFileSync(new URL('../../.github/workflows/engineering-content-agent.yml',import.meta.url),'utf8'));
+  const pages=parse(readFileSync(new URL('../../.github/workflows/pages.yml',import.meta.url),'utf8'));
+  const {publish,deploy_pages:deploy}=agent.jobs;
+  assert.deepEqual(pages.on.push.branches,['main']);
+  assert.ok(Object.hasOwn(pages.on,'workflow_dispatch'));
+  assert.equal(pages.on.workflow_call.inputs.source_ref.required,true);
+  assert.equal(deploy.needs,'publish');
+  assert.match(deploy.if,/needs\.publish\.result == 'success'/);
+  assert.match(deploy.if,/needs\.publish\.outputs\.published_sha != ''/);
+  assert.equal(deploy.uses,'./.github/workflows/pages.yml');
+  assert.equal(publish.outputs.published_sha,'${{ steps.published.outputs.sha }}');
+  assert.equal(deploy.with.source_ref,'${{ needs.publish.outputs.published_sha }}');
+  assert.equal(pages.jobs.build.steps[0].with.ref,'${{ inputs.source_ref || github.sha }}');
+  assert.deepEqual(deploy.permissions,pages.permissions);
 });

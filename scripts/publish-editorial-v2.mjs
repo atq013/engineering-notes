@@ -1,4 +1,4 @@
-import { writeFile, mkdir } from 'node:fs/promises';
+import { writeFile, mkdir, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { preparePublication } from './publish-reviewed-articles.mjs';
@@ -20,8 +20,10 @@ try{
     const npm=process.env.npm_execpath;
     const testArgs=npm?[npm,'test']:['test'];
     const log=run(npm?process.execPath:process.platform==='win32'?'npm.cmd':'npm',testArgs,env);await writeFile(join(output,`${change.slug}.log`),log+'\n');
-    run('git',['add','--',path]);
-    if(run('git',['diff','--cached','--name-only'])!==path)throw Error('Unexpected staged changes');
+    const paths=change.queuePath?[change.queuePath,path]:[path];
+    if(change.queuePath)await unlink(join(root,change.queuePath));
+    run('git',['add','--',...paths]);
+    if(run('git',['diff','--cached','--name-only','--no-renames']).split(/\r?\n/).sort().join('\n')!==paths.sort().join('\n'))throw Error('Unexpected staged changes');
     run('git',['-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','--author','atq013 <attiqueurrehman013@gmail.com>','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`]);
     report.commits.push({sha:run('git',['rev-parse','HEAD']),slug:change.slug,kind:change.kind,status:'local-validated'});
   }

@@ -30,12 +30,13 @@ export function parseOptions(args) {
     const [key,value]=arg.split('='); if(seen.has(key)) throw new Error(`Duplicate option: ${key}`); seen.add(key);
     if(key==='--mode'&&['new','revise','mixed'].includes(value)) options.mode=value;
     else if(key==='--count'&&/^(?:[1-9]|1[0-9]|20)$/.test(value||'')) options.count=Number(value);
-    else if(key==='--provider'&&['codex','mistral','gemini'].includes(value)) options.provider=value;
+    else if(key==='--provider'&&['codex','mistral','gemini','openai','queue'].includes(value)) options.provider=value;
     else if(arg==='--scheduled') options.scheduled=true;
     else if(arg==='--test-fixture') options.testFixture=true;
     else throw new Error(`Invalid option: ${arg}`);
   }
-  if(['mistral','gemini'].includes(options.provider)&&options.count>2) throw new Error('Cloud free-mode safety cap is two candidates per run.');
+  if(['mistral','gemini','openai'].includes(options.provider)&&options.count>2) throw new Error('The cloud candidate count option is capped at two.');
+  if(options.provider==='queue'&&options.mode!=='new') throw new Error('The editorial queue accepts new articles only.');
   if(options.scheduled&&options.testFixture) throw new Error('Test fixtures cannot run in scheduled mode.');
   return options;
 }

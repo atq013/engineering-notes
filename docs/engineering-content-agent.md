@@ -1,4 +1,4 @@
-> **Updated deployment:** the GitHub Actions content workflow now uses Gemini in the cloud; see [Cloud Content Agent](cloud-content-agent.md) for current settings. The instructions below describe the original queue-only local runner and are retained for local/legacy use; do not activate its former schedule variable.
+> **Cloud publication:** see [Cloud Content Agent](cloud-content-agent.md) for GitHub Actions setup. The instructions below cover local queue preparation and owner review.
 
 # Engineering Content Agent
 

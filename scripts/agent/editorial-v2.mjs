@@ -1,10 +1,12 @@
 import { dailyBudget, localClock } from './policy.mjs';
 export const BATCH_SIZE=2;
-export function editorialPlan({date,scheduled,count,publishedToday=0,env=process.env}){
+export function editorialPlan({date,scheduled,count,publishedToday=0,env=process.env,queue=false}){
   const selectedBudget=dailyBudget(date);
+  const limit=Math.max(0,Math.min(selectedBudget-publishedToday,scheduled?20:count));
+  if(queue)return {selectedBudget,limit,maxApiRequests:0};
   const raw=env.ENGINEERING_MAX_API_REQUESTS||'3';
   if(!/^(?:[1-9]|1[0-2])$/.test(raw))throw new Error('ENGINEERING_MAX_API_REQUESTS must be 1â€“12');
-  return {selectedBudget,limit:Math.max(0,Math.min(selectedBudget-publishedToday,scheduled?20:count)),maxApiRequests:Number(raw)};
+  return {selectedBudget,limit,maxApiRequests:Number(raw)};
 }
 export function batches(items,size=BATCH_SIZE){const result=[];for(let i=0;i<items.length;i+=size)result.push(items.slice(i,i+size));return result;}
 export function countedFetch(report,fetcher=fetch){return async (...args)=>{if(report.apiRequests>=report.maxApiRequests)throw new Error('Configured API request ceiling reached; stop without retry');report.apiRequests++;return fetcher(...args);};}
