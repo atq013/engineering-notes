@@ -101,7 +101,7 @@ test('V2 creates two validated whole-article commits in an isolated repo and rep
   const final=JSON.parse(await readFile(join(f.root,'.engineering-agent/publication/report.json'),'utf8'));assert.equal(final.publicationStatus,'not-pushed');assert.equal(final.published,0);assert.equal(final.commits.length,2);assert.equal(git('rev-list','--count',`${baseline}..HEAD`),'2');
   for(const commit of final.commits){
     assert.equal(git('show','--format=','--name-only',commit.sha),`src/content/blog/${commit.slug}.md`);
-    assert.equal(git('show','-s','--format=%an <%ae>',commit.sha),'atq013 <attiqueurrehman013@gmail.com>');
+    assert.equal(git('show','-s','--format=%an <%ae>',commit.sha),'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>');
     assert.equal(git('show','-s','--format=%cn <%ce>',commit.sha),'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>');
     assert.match(git('show','-s','--format=%B',commit.sha),/Published automatically by Engineering Content Agent V2/);
   }

@@ -1,12 +1,11 @@
 name: Engineering Content Agent V2 (Queue)
 on:
-  schedule:
-    # 03:00 UTC = 08:00 Asia/Karachi, Monday-Saturday.
-    - cron: '0 3 * * 1-6'
-    # Temporary test trigger. Publication is limited to one commit on the configured PKT date.
-    - cron: '2-57/5 * * * *'
   workflow_dispatch:
     inputs:
+      production_schedule:
+        description: Apply the production morning schedule and daily queue budget
+        type: boolean
+        default: false
       dry_run:
         description: Validate queued drafts without committing or deploying
         type: boolean
@@ -35,7 +34,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       proceed: ${{ steps.inspect.outputs.proceed }}
-      queue_test_date: ${{ steps.inspect.outputs.queue_test_date }}
     steps:
       - name: Debug trigger and scheduling gates
         id: inspect
@@ -46,24 +44,15 @@ jobs:
           SHA: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
           RUN_ID: ${{ github.run_id }}
+          PRODUCTION_SCHEDULE: ${{ inputs.production_schedule }}
           CLOUD_ENABLED: ${{ vars.ENGINEERING_QUEUE_SCHEDULE_ENABLED }}
           AUTO_PUBLISH: ${{ vars.ENGINEERING_AUTO_PUBLISH }}
-          QUEUE_TEST_DATE: ${{ vars.ENGINEERING_QUEUE_TEST_DATE }}
         run: |
           proceed=true
-          queue_test_date=''
           reason='Normal workflow trigger'
-          if [ "$EVENT" = schedule ] && [ "$CLOUD_ENABLED" != true ]; then
+          if [ "$PRODUCTION_SCHEDULE" = true ] && [ "$CLOUD_ENABLED" != true ]; then
             proceed=false
             reason='Scheduled queue publication disabled'
-          elif [ "$EVENT" = schedule ] && [ "$CRON" = '2-57/5 * * * *' ]; then
-            if [ "$QUEUE_TEST_DATE" = "$(TZ=Asia/Karachi date +'%F')" ]; then
-              queue_test_date="$QUEUE_TEST_DATE"
-              reason='One-article scheduler publication test'
-            else
-              proceed=false
-              reason='Scheduler test date unset or expired'
-            fi
           fi
           {
             echo '# Scheduler diagnostics'
@@ -73,10 +62,9 @@ jobs:
             printf 'Decision: %s\n' "$reason"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
-          echo "queue_test_date=$queue_test_date" >> "$GITHUB_OUTPUT"
   prepare:
     needs: trigger
-    if: needs.trigger.outputs.proceed == 'true' && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENGINEERING_QUEUE_SCHEDULE_ENABLED == 'true')
+    if: needs.trigger.outputs.proceed == 'true' && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Allows checkout, preflight, queue validation; the PKT window guard still applies.
     timeout-minutes: 90
@@ -101,18 +89,11 @@ jobs:
       - name: Validate approved queue drafts
         id: live
         env:
+          PRODUCTION_SCHEDULE: ${{ inputs.production_schedule }}
           CANDIDATE_COUNT: ${{ inputs.count || '1' }}
           TEST_BYPASS_BUDGET: ${{ inputs.test_bypass_budget }}
-          QUEUE_TEST_DATE: ${{ needs.trigger.outputs.queue_test_date }}
         run: |
-          if [ -n "$QUEUE_TEST_DATE" ]; then
-            previous="$(git log -1 --format=%H --fixed-strings --grep="Engineering-Queue-Test-Date: $QUEUE_TEST_DATE")"
-            if [ -n "$previous" ]; then
-              echo "Scheduler test already published in $previous" | tee -a "$GITHUB_STEP_SUMMARY"
-            else
-              npm run agent:queue-cloud -- --count=1 --test-bypass-budget
-            fi
-          elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+          if [ "$PRODUCTION_SCHEDULE" = "true" ]; then
             npm run agent:queue-cloud -- --scheduled
           elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$TEST_BYPASS_BUDGET" = "true" ]; then
             npm run agent:queue-cloud -- --count=1 --test-bypass-budget
@@ -142,7 +123,7 @@ jobs:
 
   publish:
     needs: [trigger, prepare]
-    if: success() && needs.prepare.outputs.ready == 'true' && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish) || (github.event_name == 'schedule' && vars.ENGINEERING_QUEUE_SCHEDULE_ENABLED == 'true' && vars.ENGINEERING_AUTO_PUBLISH == 'true'))
+    if: success() && needs.prepare.outputs.ready == 'true' && github.repository == 'atq013/engineering-notes' && github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.publish && (!inputs.production_schedule || (vars.ENGINEERING_QUEUE_SCHEDULE_ENABLED == 'true' && vars.ENGINEERING_AUTO_PUBLISH == 'true'))
     runs-on: ubuntu-latest
     # Up to 20 independently tested changes, each with a 10-minute test deadline, plus setup/reporting.
     timeout-minutes: 240
@@ -167,7 +148,6 @@ jobs:
       - name: Independently validate, commit and publish editorial changes
         env:
           PUBLISH_TOKEN: ${{ github.token }}
-          QUEUE_TEST_DATE: ${{ needs.trigger.outputs.queue_test_date }}
         run: node --experimental-strip-types scripts/publish-editorial-v2.mjs .engineering-agent/publish-input
       - name: Record the published commit
         id: published

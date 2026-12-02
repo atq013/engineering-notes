@@ -2,7 +2,6 @@ import { writeFile, mkdir, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { preparePublication } from './publish-reviewed-articles.mjs';
-import { localClock } from './agent/policy.mjs';
 import { publicationWindowOpen } from './agent/editorial-v2.mjs';
 const root=process.cwd(), output=resolve('.engineering-agent/publication');
 await mkdir(output,{recursive:true});
@@ -12,9 +11,6 @@ try{
   const bundle=await preparePublication(resolve(process.argv[2]),root,{write:false});
   if(bundle.report.version!==2)throw Error('V2 publication requires a V2 editorial report');
   Object.assign(report,bundle.report,{status:'failed',publicationStatus:'not-pushed',commits:[],published:0});
-  const testDate=process.env.QUEUE_TEST_DATE;
-  if(testDate&&(report.provider!=='queue'||report.testBypassBudget!==true||report.date!==testDate||bundle.validated.length!==1||localClock().date!==testDate))throw Error('Invalid or expired scheduler publication test');
-  const testTrailer=testDate?['-m',`Engineering-Queue-Test-Date: ${testDate}`]:[];
   if(run('git',['status','--porcelain','--untracked-files=no']))throw Error('Tracked working tree must be clean');
   for(const change of bundle.validated){
     if(!publicationWindowOpen(report))throw Error('Scheduled Pakistan-time publication window closed; no push performed');
@@ -28,11 +24,10 @@ try{
     if(change.queuePath)await unlink(join(root,change.queuePath));
     run('git',['add','--',...paths]);
     if(run('git',['diff','--cached','--name-only','--no-renames']).split(/\r?\n/).sort().join('\n')!==paths.sort().join('\n'))throw Error('Unexpected staged changes');
-    run('git',['-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','--author','atq013 <attiqueurrehman013@gmail.com>','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`,...testTrailer]);
+    run('git',['-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`]);
     report.commits.push({sha:run('git',['rev-parse','HEAD']),slug:change.slug,kind:change.kind,status:'local-validated'});
   }
   if(!publicationWindowOpen(report))throw Error('Scheduled Pakistan-time publication window closed; no push performed');
-  if(testDate&&localClock().date!==testDate)throw Error('Scheduler publication test expired before push');
   const token=process.env.PUBLISH_TOKEN;if(!token)throw Error('Publication token missing');
   const auth=Buffer.from(`x-access-token:${token}`).toString('base64');
   console.log(`::add-mask::${auth}`);

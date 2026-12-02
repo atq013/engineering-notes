@@ -9,7 +9,7 @@ export function localClock(now = new Date()) {
 }
 const digest = value => createHash('sha256').update(value).digest('hex');
 // Date-keyed pseudorandom budget: retries on the same PKT date are reproducible.
-export function dailyBudget(date) { return 1 + (parseInt(digest(`engineering-notes:budget:${date}`).slice(0,8),16) % 20); }
+export function dailyBudget(date, maximum = 20) { return 1 + (parseInt(digest(`engineering-notes:budget:${date}`).slice(0,8),16) % maximum); }
 export function dailyOrder(candidates,date) { return [...candidates].sort((a,b) => digest(`${date}:${a.name}`).localeCompare(digest(`${date}:${b.name}`))); }
 export function parseArticle(markdown) {
   const match = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g,'\n').match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n([\s\S]*)$/);
