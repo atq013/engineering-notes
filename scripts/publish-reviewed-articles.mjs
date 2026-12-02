@@ -15,6 +15,7 @@ export async function preparePublication(input,root,{write=true}={}){
   const queue=report.provider==='queue';
   if(report.repository!=='atq013/engineering-notes'||report.runId!==dirs[0].name||report.runId!==manifest.runId||report.testFixture!==false||manifest.testFixture!==false||!['queue','openai-api','gemini-api'].includes(report.provider)||!['new','revision','revise','mixed'].includes(report.mode)||report.status!=='ready-for-owner-review')throw new Error('Not a validated live cloud editorial review bundle');
   if(!Array.isArray(report.checks)||!['validate-content','site-test'].every(name=>report.checks.some(c=>c.name===name&&c.passed===true)))throw new Error('Required checks missing');
+  if(report.testBypassBudget===true&&(!queue||report.scheduled!==false||report.limit!==1))throw new Error('Invalid manual budget bypass report');
   if(queue&&(report.version!==2||report.mode!=='new'||report.apiRequests!==0||report.maxApiRequests!==0))throw new Error('Invalid queue publication report');
   if(report.version===2&&(!Number.isInteger(report.limit)||report.limit<1||report.limit>20||report.selectedBudget!==dailyBudget(report.date)||report.limit>report.selectedBudget))throw new Error('Invalid V2 daily budget');
   if(report.version===2&&!queue&&(!Number.isInteger(report.maxApiRequests)||report.maxApiRequests<1||report.maxApiRequests>12||!Number.isInteger(report.apiRequests)||report.apiRequests<1||report.apiRequests>report.maxApiRequests))throw new Error('Invalid V2 API request report');

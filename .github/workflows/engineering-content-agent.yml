@@ -13,6 +13,10 @@ on:
         description: Commit validated queued articles to main (automation identity)
         type: boolean
         default: false
+      test_bypass_budget:
+        description: Allow one queued article for a manual test even if today’s budget is exhausted
+        type: boolean
+        default: false
       count:
         description: Manual-run maximum candidates (scheduled runs use the daily editorial budget)
         type: choice
@@ -84,9 +88,12 @@ jobs:
         id: live
         env:
           CANDIDATE_COUNT: ${{ inputs.count || '1' }}
+          TEST_BYPASS_BUDGET: ${{ inputs.test_bypass_budget }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             npm run agent:queue-cloud -- --scheduled
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$TEST_BYPASS_BUDGET" = "true" ]; then
+            npm run agent:queue-cloud -- --count=1 --test-bypass-budget
           else
             npm run agent:queue-cloud -- --count="$CANDIDATE_COUNT"
           fi

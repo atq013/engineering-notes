@@ -1,7 +1,11 @@
 import { dailyBudget, localClock } from './policy.mjs';
 export const BATCH_SIZE=2;
-export function editorialPlan({date,scheduled,count,publishedToday=0,env=process.env,queue=false}){
+export function editorialPlan({date,scheduled,count,publishedToday=0,env=process.env,queue=false,testBypassBudget=false}){
   const selectedBudget=dailyBudget(date);
+  if(testBypassBudget){
+    if(!queue||scheduled||count!==1)throw new Error('Budget bypass requires a manual queue run with count=1.');
+    return {selectedBudget,limit:1,maxApiRequests:0,testBypassBudget:true};
+  }
   const limit=Math.max(0,Math.min(selectedBudget-publishedToday,scheduled?20:count));
   if(queue)return {selectedBudget,limit,maxApiRequests:0};
   const raw=env.ENGINEERING_MAX_API_REQUESTS||'3';

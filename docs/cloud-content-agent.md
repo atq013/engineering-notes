@@ -6,7 +6,7 @@ The GitHub-hosted workflow publishes prewritten Markdown from `content-queue/`. 
 
 1. Push the updated workflow and scripts to `main`. Verify **Settings > Pages > Build and deployment > Source** is set to **GitHub Actions**.
 2. Open **Actions > Engineering Content Agent V2 (Queue) > Run workflow**. Select `main`, keep `dry_run=true`, and select `count=1` to validate a real queued draft without committing it.
-3. When the preview has an accepted draft, dispatch again with `dry_run=false`, `publish=true`, and `count=1`. If the daily budget was already spent, retry on the next Karachi calendar date.
+3. When the preview has an accepted draft, dispatch again with `dry_run=false`, `publish=true`, and `count=1`. For a manual test after the daily budget is spent, turn on `test_bypass_budget`. This allows at most one article, including in a dry run, and does not apply to scheduled runs.
 4. Check the summary for `API requests: 0` and `published: 1`. The publication commit adds the article under `src/content/blog/` and removes its source from the queue. The Pages job deploys the exact pushed commit. Check the Pages job and the article URL to confirm deployment.
 
 Manual publication runs only on `main` in `atq013/engineering-notes`. Dry runs never invoke the publisher. The workflow needs repository permission for its built-in token to write contents in the publication job, and the `main` rules must allow the push. If GitHub rejects a push, the job fails and the publication report records the failure.

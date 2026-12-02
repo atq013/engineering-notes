@@ -35,7 +35,7 @@ test('Queue publication verifies the tracked draft and moves it in one editorial
   const queuePath=`content-queue/${f.entry.path}`;
   const sitePath=`src/content/blog/${f.entry.path}`;
   const {article,markdown,...entry}=verifyQueuedArticle({name:f.entry.path,markdown:f.markdown},[]);
-  const report={...f.report,provider:'queue',version:2,limit:1,selectedBudget:dailyBudget(date),apiRequests:0,maxApiRequests:0,accepted:[entry],researchEvents:[]};
+  const report={...f.report,provider:'queue',version:2,limit:1,selectedBudget:dailyBudget(date),apiRequests:0,maxApiRequests:0,accepted:[entry],researchEvents:[],scheduled:false,testBypassBudget:true};
   const writeReport=()=>writeFile(join(f.run,'report.json'),JSON.stringify(report));
   await writeReport();
   await writeFile(join(f.run,'review','manifest.json'),JSON.stringify({runId,testFixture:false,articles:[entry]}));
@@ -46,6 +46,10 @@ test('Queue publication verifies the tracked draft and moves it in one editorial
   await writeReport();
   await assert.rejects(preparePublication(f.input,f.root,{write:false}),/Invalid queue publication report/);
   report.apiRequests=0;
+  report.scheduled=true;
+  await writeReport();
+  await assert.rejects(preparePublication(f.input,f.root,{write:false}),/Invalid manual budget bypass report/);
+  report.scheduled=false;
   await writeReport();
 
   // The queue runner's site checks use the real Astro project. Stub the test command here to isolate Git mechanics.

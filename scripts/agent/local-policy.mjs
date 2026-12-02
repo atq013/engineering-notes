@@ -32,11 +32,13 @@ export function parseOptions(args) {
     else if(key==='--count'&&/^(?:[1-9]|1[0-9]|20)$/.test(value||'')) options.count=Number(value);
     else if(key==='--provider'&&['codex','mistral','gemini','openai','queue'].includes(value)) options.provider=value;
     else if(arg==='--scheduled') options.scheduled=true;
+    else if(arg==='--test-bypass-budget') options.testBypassBudget=true;
     else if(arg==='--test-fixture') options.testFixture=true;
     else throw new Error(`Invalid option: ${arg}`);
   }
   if(['mistral','gemini','openai'].includes(options.provider)&&options.count>2) throw new Error('The cloud candidate count option is capped at two.');
   if(options.provider==='queue'&&options.mode!=='new') throw new Error('The editorial queue accepts new articles only.');
+  if(options.testBypassBudget&&(options.provider!=='queue'||options.scheduled||options.testFixture||options.count!==1)) throw new Error('Budget bypass requires a manual queue run with count=1.');
   if(options.scheduled&&options.testFixture) throw new Error('Test fixtures cannot run in scheduled mode.');
   return options;
 }

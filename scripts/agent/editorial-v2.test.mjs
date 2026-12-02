@@ -26,7 +26,10 @@ test('workflow routes scheduled runs to V2 planning and publication with adequat
   const date=Array.from({length:28},(_,i)=>`2026-12-${String(i+1).padStart(2,'0')}`).find(date=>editorialPlan({date,...options,env:{}}).limit>2);
   assert.ok(date);assert.ok(editorialPlan({date,...options,env:{}}).limit>2);
   assert.equal(editorialPlan({date,...options,queue:true,env:{}}).maxApiRequests,0);
-  assert.deepEqual(Object.keys(live.env),['CANDIDATE_COUNT']);
+  assert.deepEqual(Object.keys(live.env),['CANDIDATE_COUNT','TEST_BYPASS_BUDGET']);
+  assert.equal(workflow.on.workflow_dispatch.inputs.test_bypass_budget.default,false);
+  assert.match(live.run,/workflow_dispatch.*TEST_BYPASS_BUDGET/);
+  assert.match(live.run,/--count=1 --test-bypass-budget/);
   assert.match(publish.if,/ENGINEERING_QUEUE_SCHEDULE_ENABLED/);
   assert.equal(prepare.steps[0].with['fetch-depth'],0);
   assert.match(prepare.outputs.base_sha,/steps\.base\.outputs\.sha/);
@@ -39,6 +42,16 @@ test('workflow routes scheduled runs to V2 planning and publication with adequat
   assert.ok(prepare['timeout-minutes']>=60);assert.ok(publish['timeout-minutes']>=20*10+20);
 });
 
+test('manual queue test can publish one article after the daily budget is spent',()=>{
+  const date='2026-12-02';
+  const options=parseOptions(['--provider=queue','--mode=new','--count=1','--test-bypass-budget']);
+  const input={...options,date,queue:true,publishedToday:1};
+  assert.equal(editorialPlan({...input,testBypassBudget:false}).limit,0);
+  assert.deepEqual(editorialPlan(input),{selectedBudget:1,limit:1,maxApiRequests:0,testBypassBudget:true});
+  assert.throws(()=>editorialPlan({...input,scheduled:true}),/manual queue/);
+  assert.throws(()=>editorialPlan({...input,count:2}),/count=1/);
+  assert.throws(()=>parseOptions(['--provider=queue','--mode=new','--count=1','--scheduled','--test-bypass-budget']),/manual queue/);
+});
 test('scheduled publication permits late same-day runs but not midnight rollover or Sunday',()=>{
   const report={scheduled:true,date:'2026-12-01'};
   assert.equal(publicationWindowOpen(report,new Date('2026-12-01T02:59:59Z')),false);
