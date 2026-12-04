@@ -32,4 +32,4 @@ export default {
     console.log(`GitHub accepted the one-article test dispatch (HTTP ${response.status}).`);
   },
 };
-console.log('Queue scheduler test window open. Starting test..., cut off at');
+console.log('Queue scheduler test window open. Starting test...');
