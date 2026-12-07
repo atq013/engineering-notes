@@ -24,7 +24,7 @@ try{
     if(change.queuePath)await unlink(join(root,change.queuePath));
     run('git',['add','--',...paths]);
     if(run('git',['diff','--cached','--name-only','--no-renames']).split(/\r?\n/).sort().join('\n')!==paths.sort().join('\n'))throw Error('Unexpected staged changes');
-    run('git',['-c','user.name=github-actions[bot]','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`]);
+    run('git',['-c','user.name=atq013','-c','user.email=attiqueurrehman013@gmail.com','commit','-m',`content: ${change.kind==='new'?'publish':'improve'} ${change.slug}`,'-m',`Published automatically by Engineering Content Agent V2 for repository maintainer Attique Ur Rehman (@atq013). Attribution: ${change.attribution}.`,'-m',change.rationale.replace(/[\r\n]+/g,' '),'-m',`Engineering-Editorial-Date: ${bundle.report.date}`]);
     report.commits.push({sha:run('git',['rev-parse','HEAD']),slug:change.slug,kind:change.kind,status:'local-validated'});
   }
   if(!publicationWindowOpen(report))throw Error('Scheduled Pakistan-time publication window closed; no push performed');
