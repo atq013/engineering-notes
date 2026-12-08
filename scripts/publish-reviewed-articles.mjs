@@ -1,7 +1,8 @@
 import { readFile, readdir, lstat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArticle, dailyBudget } from './agent/policy.mjs';
+import { parseArticle } from './agent/policy.mjs';
+import { editorialDailyBudget } from './agent/editorial-v2.mjs';
 import { verifyCandidate, hash } from './agent/local-policy.mjs';
 import { verifyQueuedArticle } from './agent/queue-editorial.mjs';
 import { checkGroundedSources } from './agent/mistral-cloud.mjs';
@@ -17,7 +18,7 @@ export async function preparePublication(input,root,{write=true}={}){
   if(!Array.isArray(report.checks)||!['validate-content','site-test'].every(name=>report.checks.some(c=>c.name===name&&c.passed===true)))throw new Error('Required checks missing');
   if(report.testBypassBudget===true&&(!queue||report.scheduled!==false||report.limit!==1))throw new Error('Invalid manual budget bypass report');
   if(queue&&(report.version!==2||report.mode!=='new'||report.apiRequests!==0||report.maxApiRequests!==0))throw new Error('Invalid queue publication report');
-  if(report.version===2&&(!Number.isInteger(report.limit)||report.limit<1||report.limit>20||report.selectedBudget!==dailyBudget(report.date)||report.limit>report.selectedBudget))throw new Error('Invalid V2 daily budget');
+  if(report.version===2&&(!Number.isInteger(report.limit)||report.limit<1||report.limit>20||report.selectedBudget!==editorialDailyBudget(report.date, { queue, scheduled: report.scheduled })||report.limit>report.selectedBudget))throw new Error('Invalid V2 daily budget');
   if(report.version===2&&!queue&&(!Number.isInteger(report.maxApiRequests)||report.maxApiRequests<1||report.maxApiRequests>12||!Number.isInteger(report.apiRequests)||report.apiRequests<1||report.apiRequests>report.maxApiRequests))throw new Error('Invalid V2 API request report');
   const bundleLimit=queue?report.limit:report.version===2?Math.min(report.limit,2*report.apiRequests):2;
   if(!Array.isArray(manifest.articles)||manifest.articles.length<1||manifest.articles.length>bundleLimit||JSON.stringify(manifest.articles)!==JSON.stringify(report.accepted))throw new Error('Manifest and report disagree');

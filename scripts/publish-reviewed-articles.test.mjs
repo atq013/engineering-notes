@@ -31,6 +31,22 @@ test('V2 supports a grounded substantive revision and rejects a stale baseline',
 }));
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+test('Scheduled queue publication accepts the five-article budget and rejects the default budget',()=>fixture(async f=>{
+  const {article,markdown,...entry}=verifyQueuedArticle({name:f.entry.path,markdown:f.markdown},[]);
+  const review=join(f.run,'review');
+  const report={...f.report,provider:'queue',version:2,date:'2026-12-08',scheduled:true,
+    limit:5,selectedBudget:5,apiRequests:0,maxApiRequests:0,accepted:[entry],researchEvents:[]};
+  await writeFile(join(f.root,'content-queue',entry.path),markdown);
+  await writeFile(join(review,'manifest.json'),JSON.stringify({runId,testFixture:false,articles:[entry]}));
+  await writeFile(join(f.run,'report.json'),JSON.stringify(report));
+  const planned=await preparePublication(f.input,f.root,{write:false});
+  assert.equal(planned.report.selectedBudget,5);
+  assert.equal(planned.validated.length,1);
+  report.selectedBudget=15;
+  await writeFile(join(f.run,'report.json'),JSON.stringify(report));
+  await assert.rejects(preparePublication(f.input,f.root,{write:false}),/Invalid V2 daily budget/);
+}));
+
 test('Queue publication verifies the tracked draft and moves it in one editorial commit',()=>fixture(async f=>{
   const queuePath=`content-queue/${f.entry.path}`;
   const sitePath=`src/content/blog/${f.entry.path}`;
