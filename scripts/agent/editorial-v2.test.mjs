@@ -91,3 +91,16 @@ test('Pages deploys from main pushes and the exact successfully published commit
   assert.equal(pages.jobs.build.steps[0].with.ref,'${{ inputs.source_ref || github.sha }}');
   assert.deepEqual(deploy.permissions,pages.permissions);
 });
+
+test('all installation jobs verify reviewed build inputs before npm ci',()=>{
+  const agent=parse(readFileSync(new URL('../../.github/workflows/engineering-content-agent.yml',import.meta.url),'utf8'));
+  const pages=parse(readFileSync(new URL('../../.github/workflows/pages.yml',import.meta.url),'utf8'));
+  assert.equal(agent.jobs.prepare.steps[0].with.ref,'${{ github.sha }}');
+  for(const job of [agent.jobs.prepare,agent.jobs.publish,pages.jobs.build]){
+    const guard=job.steps.findIndex(step=>step.run==='node .github/scripts/build-preflight.mjs');
+    const install=job.steps.findIndex(step=>step.run==='npm ci');
+    assert.ok(guard>=0 && install>guard);
+    assert.equal(job.steps[0].with['persist-credentials'],false);
+    assert.ok(!job.steps.some(step=>step.run?.includes('npm install')));
+  }
+});

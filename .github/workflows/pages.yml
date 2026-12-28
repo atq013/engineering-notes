@@ -42,7 +42,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: node .github/scripts/build-preflight.mjs
+      - run: node --test .github/scripts/build-preflight.test.mjs
+      - run: npm ci
       - run: npm test
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io
