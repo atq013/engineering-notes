@@ -74,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Record exact preparation baseline
@@ -84,6 +84,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: node .github/scripts/build-preflight.mjs
+      - run: node --test .github/scripts/build-preflight.test.mjs
       - run: npm ci
       - run: npm run test:agent && npm run test:local-agent && npm run test:cloud-agent && node --test scripts/publish-reviewed-articles.test.mjs scripts/agent/editorial-v2.test.mjs
       - name: Validate approved queue drafts
@@ -140,6 +142,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: node .github/scripts/build-preflight.mjs
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
